@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M11 6h10l2 3h4a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3h4z' fill='%23e0302a'/%3E%3Ccircle cx='16' cy='17.5' r='6.5' fill='%23fff'/%3E%3Ccircle cx='16' cy='17.5' r='4' fill='%23121314'/%3E%3C/svg%3E">
 <title>DSLR Camera Explained</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,7 +15,7 @@
    COLOUR studio white (graphite at night), camera black, shutter red accent, amber light rays
    TYPE Barlow Condensed for names and numbers (camera-body lettering) + Barlow for text
    LAYOUT laptop: 3D stage left, camera-back panel right; phone: stage, part card, panel */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#131416);--sweep:light-dark(#e6e6e2,#202226);--ink:light-dark(#121314,#f2f2ef);--mut:light-dark(#575a5f,#a9acb1);--panel:light-dark(#ffffff,#18191c);--line:light-dark(#dfdfda,#303236);--chip:light-dark(#f2f2ef,#232528);--red:#e0302a}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#131416);--ink:light-dark(#121314,#f2f2ef);--mut:light-dark(#575a5f,#a9acb1);--panel:light-dark(#ffffff,#18191c);--line:light-dark(#dfdfda,#303236);--chip:light-dark(#f2f2ef,#232528);--red:#e0302a}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -33,9 +34,10 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .pri{background:var(--red);border-color:var(--red);color:#fff}
 .pri:hover{background:#c5231e;border-color:#c5231e}
 .app{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,29vw,410px);height:100%}
-.stage{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(120% 90% at 42% 30%,var(--bg) 25%,var(--sweep) 100%)}
+.stage{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(120% 90% at 42% 30%,#ffffff 25%,#e6e6e2 100%)} /* the studio round the world is daylight, so it stays light in the dark theme too */
 .stage::before{content:'';position:absolute;inset:0;z-index:-1;background:radial-gradient(120% 90% at 42% 30%,#263150 0%,#090c16 100%);opacity:var(--dim,0);pointer-events:none} /* the studio dims with the daylight, behind everything on the stage */
 .view{position:absolute;inset:0;cursor:grab}
+@media (pointer:coarse){.kb{display:none}} /* a phone or tablet has no keys to move with */
 .view canvas{display:block;width:100%;height:100%}
 .top{position:absolute;top:16px;left:16px;right:16px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
 .top>*{pointer-events:auto}
@@ -158,7 +160,7 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 <section class="stage" aria-label="3D camera model">
  <div class="view" id="view"></div>
  <header class="top">
-  <div class="ttl"><h1 id="hT">How a DSLR works</h1><p>Drag to turn the scene, scroll to zoom. Click any part of the camera, or click the little world to aim at it.</p>
+  <div class="ttl"><h1 id="hT">How a DSLR works</h1><p>Drag to turn the scene, scroll to zoom<span class="kb">, and use W A S D to move</span>. Click any part of the camera, or click the little world to aim at it.</p>
    <div class="seg" role="group" aria-label="Camera type"><button type="button" data-body="d" aria-pressed="true">DSLR</button><button type="button" data-body="m" aria-pressed="false">Mirrorless</button></div></div>
   <div class="tools">
    <div class="seg" role="group" aria-label="Viewpoint"><button id="vWorld" type="button">World</button><button id="vCam" type="button">Camera</button></div>
@@ -692,10 +694,59 @@ const GRASS=0x78bf55;
 const plinth=wadd(world,new T.CylinderGeometry(WR,WR,.3,96),wm(GRASS),[0,-.15,0]);plinth.castShadow=false;
 wadd(world,new T.CylinderGeometry(WR,WR-.3,.5,96),wm(0x7a5434),[0,-.55,0]);
 wadd(world,new T.CylinderGeometry(1.35,1.35,.02,32),wm(0xe2cd96),[0,.01,0]).castShadow=false;
-const seaM=wm(0x3d9fd6,{roughness:.25,flatShading:false,envMapIntensity:.8});
-// the sea sits behind the lighthouse (60°): ring angle = subject angle + 90°
-const seaGeo=(r0,r1)=>{const g=new T.RingGeometry(r0,r1,32,1,125*Math.PI/180,60*Math.PI/180);g.rotateX(-Math.PI/2);return g;};
-add(world,seaGeo(6.2,WR+.02),seaM,[0,.025,0]).receiveShadow=true;
+// The sea lies behind the lighthouse (60°), between the compass angles SEA0 and SEA1. Trees and flowers keep out of
+// that sector (see sea() below). Inside the world its coast curves in from the rim, with bays and points; it comes
+// no closer to the tripod than 6.5 m.
+const SEA0=35,SEA1=95;
+const seaCoast=deg=>{const u=clamp((deg-SEA0)/(SEA1-SEA0),0,1),b=4*u*(1-u);return 7+(WR+.1-7)*(1-Math.pow(b,.35))+b*(.32*Math.sin(u*11+.4)+.18*Math.sin(u*23+1)+.09*Math.sin(u*51+2.3));};
+// The waves are worked out in the shader from the time uT, so a long exposure blurs them like the rest of the world.
+// aShore: metres to the coast, for the light colour of shallow water and for the foam where the swell runs up the beach.
+const seaU={uT:{value:0},uSh:{value:new T.Color(0x74d3dc)},uDp:{value:new T.Color(0x3d9fd6)},uFoam:{value:new T.Color(0xf4f7f8)}};
+const seaM=std(0xffffff,{roughness:.2,envMapIntensity:.8});
+seaM.onBeforeCompile=s=>{Object.assign(s.uniforms,seaU);
+ s.vertexShader='attribute float aShore;varying float vShore;varying vec2 vSW;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvShore=aShore;vSW=(modelMatrix*vec4(transformed,1.)).xz;');
+ s.fragmentShader=`uniform float uT;uniform vec3 uSh;uniform vec3 uDp;uniform vec3 uFoam;varying float vShore;varying vec2 vSW;
+// one train of waves along the unit direction d: height a, wavelength l (m), speed c (m/s). It adds its slope to g, and it
+// fades out where one pixel (px metres) spans a quarter of a wave or more, so far water does not flicker
+float wv(vec2 d,float a,float l,float c,float px,inout vec2 g){float k=6.2832/l,f=k*(dot(vSW,d)-c*uT);a*=clamp(1.-px*4./l,0.,1.);g+=a*k*cos(f)*d;return a*sin(f);}
+`+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+ float px=length(fwidth(vSW)),r=length(vSW);vec2 g=vec2(0.),dIn=-vSW/r;
+ // the swell: rings round the tripod that roll in to the coast, with smaller waves across them
+ float k1=6.2832/1.7,f1=-k1*(r+.9*uT),a1=.03*clamp(1.-px*4./1.7,0.,1.);g+=a1*k1*cos(f1)*dIn;
+ float h=a1*sin(f1)+wv(vec2(.574,.819),.012,.8,.7,px,g)+wv(vec2(.966,-.259),.008,.47,.55,px,g)+wv(vec2(-.174,.985),.003,.19,.35,px,g);
+ vec3 nW=normalize(vec3(-g.x,1.,-g.y));
+ float cap=smoothstep(.034,.05,h); // the tops of the highest waves break white
+ float lap=.5+.5*sin(f1+1.2),edge=.85+.3*sin(vSW.x*6.1+2.*sin(vSW.y*4.3)); // each swell runs up the beach and back, along a ragged line
+ float foam=max(1.-smoothstep(.05,.05+.13*lap*edge,vShore),.45*(1.-smoothstep(0.,.035,abs(vShore-.2-.12*sin(f1+.4))))*step(vShore,.6));
+ diffuseColor.rgb=mix(mix(uSh,uDp,smoothstep(0.,2.8,vShore))*(1.+3.*h),uFoam,clamp(foam+.35*cap,0.,1.)); // crests lighter, troughs darker`)
+  .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,.9,clamp(foam,0.,1.));')
+  .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n normal=normalize((viewMatrix*vec4(nW,0.)).xyz);');};
+seaM.customProgramCacheKey=()=>'sea';
+// turns every triangle to face up, judged by the first one that is not flat
+function facesUp(pos,idx){const P=i=>V(pos[3*i],pos[3*i+1],pos[3*i+2]);
+ for(let i=0;i<idx.length;i+=3){const a=P(idx[i]),y=P(idx[i+1]).sub(a).cross(P(idx[i+2]).sub(a)).y;if(Math.abs(y)<1e-9)continue;
+  if(y<0)for(let k=0;k<idx.length;k+=3)[idx[k+1],idx[k+2]]=[idx[k+2],idx[k+1]];break;}
+ return idx;}
+function flatGeo(pos,idx,attrs){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));for(const k in attrs)g.setAttribute(k,attrs[k]);g.setIndex(facesUp(pos,idx));g.computeVertexNormals();return g;}
+// the far sea, out to the horizon: deep water everywhere
+const seaRing=(r0,r1)=>{const g=new T.RingGeometry(r0,r1,32,1,(SEA0+90)*Math.PI/180,(SEA1-SEA0)*Math.PI/180);g.rotateX(-Math.PI/2);g.setAttribute('aShore',new T.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(30),1));return g;};
+{const N=120,M=10,R=WR+.02,cst=[];
+ for(let j=0;j<=N;j++){const d=SEA0+(SEA1-SEA0)*j/N;cst.push(polar(d,Math.min(seaCoast(d),R)));}
+ const toCoast=p=>{let m=1e9;for(let j=0;j<N;j++){const a=cst[j],ab=cst[j+1].clone().sub(a),t=clamp(p.clone().sub(a).dot(ab)/(ab.lengthSq()||1),0,1);m=Math.min(m,a.clone().addScaledVector(ab,t).distanceTo(p));}return m;};
+ // the water: rows from the coast out to the rim, closest together at the coast, where the foam is
+ const pos=[],sh=[],idx=[];
+ for(let j=0;j<=N;j++){const d=SEA0+(SEA1-SEA0)*j/N,rc=Math.min(seaCoast(d),R);
+  for(let k=0;k<=M;k++){const p=polar(d,rc+(R-rc)*(k/M)**2);pos.push(p.x,0,p.z);sh.push(k?toCoast(p):0);
+   if(j<N&&k<M){const a=j*(M+1)+k,b=a+M+1;idx.push(a,b,a+1,b,b+1,a+1);}}}
+ add(world,flatGeo(pos,idx,{aShore:new T.Float32BufferAttribute(sh,1)}),seaM,[0,.025,0]).receiveShadow=true;
+ // the beach: wet sand at the water, dry sand inland. It starts a little under the water, so no grass shows at the edge.
+ const bp=[],bc=[],bi=[],wet=new T.Color(0xc2a66e),dry=new T.Color(0xe8d49c);let n=0;
+ for(let j=0;j<=N;j++){const p=cst[j];if(p.length()>WR-.1)continue;
+  const t=cst[Math.min(N,j+1)].clone().sub(cst[Math.max(0,j-1)]),nm=V(t.z,0,-t.x).normalize(),q=p.clone().addScaledVector(nm,.3),qd=Math.atan2(-q.x,-q.z)*180/Math.PI;
+  if(qd>SEA0&&qd<SEA1&&q.length()>seaCoast(qd))nm.negate(); // now nm points inland
+  [[-.12,wet],[0,wet],[.5,dry]].forEach(([o,c])=>{const v=p.clone().addScaledVector(nm,o);v.setLength(Math.min(v.length(),WR-.02));bp.push(v.x,0,v.z);bc.push(c.r,c.g,c.b);});
+  if(n){const a=3*(n-1),b=3*n;bi.push(a,b,a+1,b,b+1,a+1,a+1,b+1,a+2,b+1,b+2,a+2);}n++;}
+ add(world,flatGeo(bp,bi,{color:new T.Float32BufferAttribute(bc,3)}),std(0xffffff,{vertexColors:true,roughness:1,envMapIntensity:.3}),[0,.012,0]).receiveShadow=true;}
 const grp=(k,p)=>{const g=new T.Group();g.position.copy(p);world.add(g);if(k)g.userData.subject=k;return g;};
 // windmill
 const sails=(()=>{const g=grp('windmill',polar(0,7));
@@ -810,9 +861,9 @@ const smoke=[];let chimTop=V();const cotL=new T.PointLight(0xffb066,0,3.5,2),cab
  mergeStatic(g);g.updateMatrixWorld(true);chimTop=g.localToWorld(V(1.05,2.32,-.35));
  for(let i=0;i<6;i++){const m=add(world,new T.IcosahedronGeometry(1,1),new T.MeshStandardMaterial({color:0xf2f2f2,roughness:1,transparent:true,opacity:.6,depthWrite:false,flatShading:true}));smoke.push(m);}}
 // duck pond
-const ducks=[],dfy={w:[]};
-{const g=grp('pond',pondC);
- wadd(g,new T.CylinderGeometry(1.6,1.6,.04,40),wm(0x3d9fd6,{roughness:.2,flatShading:false,envMapIntensity:.8}),[0,.02,0]).castShadow=false;
+// its water is laid next to the stream that feeds it (see flowWater)
+const ducks=[],dfy={w:[]},pondG=grp('pond',pondC);
+{const g=pondG;
  for(let i=0;i<16;i++){const a=i/16*Math.PI*2,x=Math.cos(a)*1.66,z=Math.sin(a)*1.66;if(nearStream(V(pondC.x+x,0,pondC.z+z),.45))continue;wadd(g,new T.DodecahedronGeometry(.13+(i%3)*.03,0),wm(0x9a9c9f),[x,.05,z]);} // open where the stream comes in
  for(let i=0;i<9;i++){const a=2.2+i*.13;wadd(g,new T.CylinderGeometry(.015,.02,.5+(i%3)*.18,5),wm(0x4f8f32),[Math.cos(a)*1.4,.3,Math.sin(a)*1.4]);}
  // a mallard family swims round the pond: the drake leads, then the duck and three ducklings.
@@ -855,12 +906,30 @@ const ducks=[],dfy={w:[]};
  [[1,.006,.05,.012],[-1,.006,.05,.012],[1,-.006,.046,.013],[-1,-.006,.046,.013]].forEach(([sx,z,len,wd])=>{const h=new T.Group();h.position.set(sx*.004,.004,z);h.userData.sx=sx;d.add(h);add(h,new T.PlaneGeometry(len,wd),wingM,[sx*len/2,0,0],[-Math.PI/2,0,sx*.12]);dfy.w.push(h);});
  d.traverse(o=>{o.castShadow=true;});}
 // hot-air balloon
+// Basket weave on a canvas: rows of cane (weavers) pass in front of and behind the upright stakes in turn.
+function wicker(){const W=128,H=96,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),rows=8,stakes=6,rh=H/rows,sw=W/stakes;
+ let s=3;const rnd=()=>(s=s*16807%2147483647)/2147483647;
+ const cane=(x,y,w,h,horiz,shade)=>{const gr=horiz?g.createLinearGradient(0,y,0,y+h):g.createLinearGradient(x,0,x+w,0),k=shade*(.9+rnd()*.2);
+  gr.addColorStop(0,`rgb(${110*k|0},${70*k|0},${36*k|0})`);gr.addColorStop(.45,`rgb(${205*k|0},${154*k|0},${94*k|0})`);gr.addColorStop(1,`rgb(${96*k|0},${60*k|0},${30*k|0})`);
+  g.fillStyle=gr;g.fillRect(x,y,w,h);};
+ g.fillStyle='#2e1d0f';g.fillRect(0,0,W,H);
+ for(let j=0;j<rows;j++)for(let k=0;k<stakes;k++)cane(k*sw,j*rh+1,sw,rh-2,true,(j+k)%2?.82:1); // a weaver is darker where it goes behind a stake
+ for(let j=0;j<rows;j++)for(let k=0;k<stakes;k++)if((j+k)%2)cane(k*sw+sw/2-3,j*rh-1,6,rh+2,false,.95); // the stake shows where the weaver is behind it
+ const t=new T.CanvasTexture(c);t.anisotropy=4;return t;}
 const balloon=(()=>{const g=grp('balloon',polar(240,7.4,5.2));
  for(let i=0;i<10;i++)wadd(g,new T.SphereGeometry(1,3,14,i/10*Math.PI*2,Math.PI*2/10),wm(i%2?0xffc21a:0xe0402e,{side:T.DoubleSide}),[0,0,0],null,[1,1.18,1]);
  wadd(g,new T.CylinderGeometry(.32,.5,.35,10,1,true),wm(0xe0402e,{side:T.DoubleSide}),[0,-1.2,0]);
- wadd(g,new T.BoxGeometry(.42,.32,.42),wm(0x8a5a32),[0,-1.85,0]);
+ // the basket: woven wicker, a padded leather rim, a pole at each corner and two sandbags on the outside
+ wadd(g,new T.BoxGeometry(.42,.32,.42),wm(0xffffff,{map:wicker()}),[0,-1.85,0]);
+ const hide=wm(0x5a3820),pole=wm(0x7a5230);
+ [0,1,2,3].forEach(i=>{const a=i*Math.PI/2,s=Math.sin(a),c=Math.cos(a);
+  wadd(g,new T.BoxGeometry(.46,.05,.05),hide,[s*.21,-1.68,c*.21],[0,a,0]); // the rim along one side
+  wadd(g,new T.BoxGeometry(.44,.025,.025),hide,[s*.21,-2.0,c*.21],[0,a,0]); // a band round the base
+  wadd(g,new T.CylinderGeometry(.014,.014,.33,6),pole,[(i&1?1:-1)*.212,-1.85,(i&2?1:-1)*.212]);});
+ [-1,1].forEach(x=>{rod(g,V(x*.18,-1.7,.215),V(x*.17,-1.86,.25),.003,wm(0x4a3a2a));
+  wadd(g,new T.SphereGeometry(1,8,6),wm(0xc9b48a),[x*.17,-1.9,.252],null,[.045,.06,.035]);});
  [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([x,z])=>{const a=V(x*.3,-1.35,z*.3),b=V(x*.18,-1.7,z*.18),m=add(g,new T.CylinderGeometry(.008,.008,a.distanceTo(b),4),wm(0x4a3a2a));m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(V(0,1,0),a.clone().sub(b).normalize());});
- return g;})();
+ return mergeStatic(g);})();
 // sunflowers close to the tripod: the subject for shallow depth of field
 {const g=grp('sunflowers',polar(300,2.75));
  [[0,0,1.55],[.45,.25,1.3],[-.35,.35,1.72],[.15,-.4,1.42]].forEach(([x,z,h])=>{
@@ -1011,6 +1080,7 @@ function setWorld(t){
   u.hd.rotation.z=-1.1*(u.kind==='hen'?arc(seg((t+3)%11,0,1.6)):u.kind==='baby'?arc(seg((t+u.ph*13)%7,0,.7)):0);}); // the duck and the ducklings dip their heads to feed
  smoke.forEach((m,i)=>{const u=(t*.22+i/smoke.length)%1;m.position.set(chimTop.x+u*.5,chimTop.y+u*1.7,chimTop.z+u*.25);m.scale.setScalar(.1+u*.3);m.material.opacity=(1-u)*.7;});
  clouds.forEach((c,i)=>{const a=t*.015+i*2.1;c.position.set(Math.cos(a)*8.5,8+i*.6,Math.sin(a)*8.5);});
+ seaU.uT.value=t;
  toucanAnim(t);dragonAnim(t);butterflyAnim(t);ladyAnim(t);sheepAnim(t);cabinAnim(t);moreAnim(t);rimAnim(t);propAnim(t);
 }
 // Every animal moves as a pure function of time, so a long exposure can sample any moment of it.
@@ -1126,7 +1196,7 @@ let backdrop=null;
  const back=new T.Group();scene.add(back);backdrop=back;
  back.add(new T.Mesh(new T.SphereGeometry(200,32,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:SKYU,vertexShader:skyVS,fragmentShader:skyFS})));
  const gr=add(back,new T.CircleGeometry(220,48),std(GRASS,{roughness:1,envMapIntensity:.3}),[0,-.02,0],[-Math.PI/2,0,0]);gr.receiveShadow=true;
- add(back,seaGeo(WR,150),seaM,[0,.02,0]);
+ add(back,seaRing(WR,150),seaM,[0,.02,0]);
  let seed=5;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
  for(let i=0;i<18;i++){const a=i/18*360+rnd()*12;if(a>25&&a<100)continue;const r=45+rnd()*65,k=(r-45)/65;const c=new T.Color(0x5f9e4a).lerp(new T.Color(0xa9c9df),.35+k*.5);add(back,new T.SphereGeometry(1,10,6),std(c,{roughness:1,flatShading:true,envMapIntensity:.2}),polar(a,r,-1).toArray(),null,[14+rnd()*16,6+rnd()*12,12+rnd()*10]);}
  for(let i=0;i<10;i++){const g=new T.Group();g.position.copy(polar(rnd()*360,80+rnd()*50,22+rnd()*18));g.scale.setScalar(4+rnd()*4);back.add(g);[[0,0,0,1],[1.1,.1,0,.8],[-1,0,.2,.75],[.4,.5,0,.7]].forEach(([x,y,z,r])=>add(g,new T.IcosahedronGeometry(r,1),std(0xffffff,{roughness:1,flatShading:true}),[x,y,z]));}
@@ -1185,6 +1255,25 @@ function ribbon(pts,wf,y,tile){
 const stream=water(.6,1.5,'#3f8fc4','10,40,70',7,64,256),falls=water(2.6,1.15,'#a8cbe2','40,90,140',19,128,512);
 const streamW=i=>.5+.16*i/80;
 add(world,ribbon(streamPts,streamW,.03,stream.tile),std(0xffffff,{map:stream.tex,roughness:.15,envMapIntensity:.9})).receiveShadow=true;
+// The pool and the pond hold the same water as the stream: its texture, its scroll and, in photos, its smear.
+// The texture is laid out from where the stream crosses the basin's edge (centre c, radius r), so it runs on without a seam.
+// Its lanes are twice as wide spF metres downstream (spB upstream), and the water is half as fast slow metres downstream.
+const flowOff={value:0}; // the stream texture's scroll
+function flowWater(c,r,spF,spB,slow){
+ const inside=p=>Math.hypot(p.x-c.x,p.z-c.z)<r;let L=0,i=1;
+ for(;i<streamPts.length-1;i++){L+=streamPts[i].distanceTo(streamPts[i-1]);if(inside(streamPts[i])!==inside(streamPts[i-1]))break;}
+ const p=streamPts[i],d=streamPts[i+1].clone().sub(streamPts[i-1]).setY(0).normalize();
+ const u={uS:{value:new T.Vector2(p.x,p.z)},uD:{value:new T.Vector2(d.x,d.z)},uV0:{value:L/stream.tile},uW:{value:streamW(i)},uF:{value:V(spF,spB,slow)},uOff:flowOff};
+ const m=std(0xffffff,{map:stream.tex,roughness:.15,envMapIntensity:.9});
+ m.onBeforeCompile=s=>{Object.assign(s.uniforms,u);
+  s.vertexShader='varying vec2 vFW;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvFW=(modelMatrix*vec4(transformed,1.)).xz;');
+  // al: metres downstream of the crossing, ac: metres to the side, as in ribbon(): u is .5 on the stream's centre line
+  s.fragmentShader='uniform vec2 uS;uniform vec2 uD;uniform float uV0;uniform float uW;uniform vec3 uF;uniform float uOff;varying vec2 vFW;\n'+s.fragmentShader.replace('#include <map_fragment>',`
+ vec2 q=vFW-uS;float al=dot(q,uD),ac=dot(q,vec2(uD.y,-uD.x)),a=max(al,0.),b=max(-al,0.);
+ diffuseColor*=texture2D(map,vec2(.5-ac/(uW*(1.+a/uF.x+b/uF.y)),uV0+(al+a*a/(2.*uF.z))/${stream.tile.toFixed(4)}+uOff));`);};
+ m.customProgramCacheKey=()=>'flowWater';
+ return m;}
+add(pondG,new T.CylinderGeometry(1.6,1.6,.04,64),flowWater(pondC,1.6,1.5,1e3,1.1),[0,.02,0]).receiveShadow=true; // spreads out and calms down
 
 // a rocky hill with the waterfall and its pool; local +z faces the tripod
 const hill=grp('waterfall',HILL);hill.lookAt(0,0,0);
@@ -1198,7 +1287,7 @@ const foam=[];
  for(let i=0;i<pa.count;i++){const v=(pa.getY(i)+1.15)/2.3;pa.setZ(i,.2+.95*Math.sqrt(1-v));pa.setX(i,pa.getX(i)*(1+.25*(1-v)));}
  fg.computeVertexNormals();falls.tex.repeat.set(1,2.3/falls.tile);
  add(hill,fg,std(0xd4d4d4,{map:falls.tex,roughness:.5,envMapIntensity:.6}),[0,1.2,0]).receiveShadow=true;
- add(hill,new T.CylinderGeometry(.68,.68,.04,24),seaM,[0,.025,1.7]).receiveShadow=true;
+ add(hill,new T.CylinderGeometry(.68,.68,.04,32),flowWater(POOL,.68,1e3,.9,1e3),[0,.025,1.7]).receiveShadow=true; // gathers into the stream
  const fm=wm(0xffffff,{roughness:1});
  [[-.12,1.18,.09],[.1,1.22,.08],[0,1.3,.07],[-.22,1.34,.05],[.24,1.32,.05]].forEach(([x,z,r])=>foam.push(add(hill,new T.IcosahedronGeometry(r,0),fm,[x,.05,z],null,[1,.5,1])));
  hill.updateMatrixWorld(true);
@@ -1316,7 +1405,7 @@ const web={};
  g.updateMatrixWorld(true);SUBJ.web.p.copy(sp.localToWorld(V(0,.004,.003)));}
 
 function moreAnim(t){
- stream.tex.offset.y=-(t*stream.v/stream.tile)%1;falls.tex.offset.y=(t*falls.v/falls.tile)%1;
+ stream.tex.offset.y=-(t*stream.v/stream.tile)%1;falls.tex.offset.y=(t*falls.v/falls.tile)%1;flowOff.value=stream.tex.offset.y;
  foam.forEach((m,i)=>{const s=1+.22*Math.sin(t*7+i*1.7);m.scale.set(s,.5*s,s);});
  swing.g.rotation.x=(.14+.05*Math.sin(t*.23))*(1-.6*LIT.sleep)*Math.sin(t*Math.PI*2/2.7); // swings in the breeze, 2.7 s a swing
  beeAnim(t);
@@ -2024,13 +2113,30 @@ $('#play').onclick=()=>{S.play=!S.play;todId++;renderLightUI();};
 $('#wbs').addEventListener('click',e=>{const b=e.target.closest('[data-wb]');if(b){S.wb=b.dataset.wb;renderLightUI();onSet();}});
 $('#resView').onclick=()=>openLB(0);
 $('#resBack').onclick=()=>toLive();
+// W A S D move the view over the world while they are held (see walk). e.code is the key's place, so any keyboard layout works.
+const walkKeys=new Set();
 addEventListener('keydown',e=>{
  if(!$('#lb').hidden){if(e.key==='Escape')closeLB();else if(e.key==='ArrowLeft')openLB(lbI-1);else if(e.key==='ArrowRight')openLB(lbI+1);return;}
- const tg=(e.target.tagName||'').toLowerCase();if(tg==='input'||tg==='textarea'||tg==='select')return;
+ const tg=(e.target.tagName||'').toLowerCase();
+ const typing=tg==='textarea'||tg==='select'||e.target.isContentEditable||(tg==='input'&&!['range','checkbox','radio','button'].includes(e.target.type));
+ if(/^Key[WASD]$/.test(e.code)&&!typing&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();walkKeys.add(e.code);flyId++;return;}
+ if(tg==='input'||tg==='textarea'||tg==='select')return;
  if(e.key===' '&&tg!=='button'){e.preventDefault();shoot();}
  else if(e.key==='Escape')selectPart(null);
  else if(e.key.startsWith('Arrow')&&tg!=='button'&&!swapping){e.preventDefault();track=null;const k=e.key.slice(5);if(k==='Left')S.yaw+=.04;if(k==='Right')S.yaw-=.04;if(k==='Up')S.pitch=clamp(S.pitch+.03,-.6,.7);if(k==='Down')S.pitch=clamp(S.pitch-.03,-.6,.7);pendingAF=S.af;toLive();}
 });
+
+addEventListener('keyup',e=>walkKeys.delete(e.code));
+addEventListener('blur',()=>walkKeys.clear()); // a key let go in another window
+// moves the view and the point it turns round together, level with the ground, faster when the view is far out
+function walk(dt){
+ const f=V().subVectors(controls.target,cam.position).setY(0);if(f.lengthSq()<1e-6)f.set(0,0,-1);f.normalize();
+ const k=walkKeys,m=f.clone().multiplyScalar(k.has('KeyW')-k.has('KeyS')).add(V(-f.z,0,f.x).multiplyScalar(k.has('KeyD')-k.has('KeyA')));
+ if(m.lengthSq()<1e-6)return;
+ m.setLength(clamp(cam.position.distanceTo(controls.target)*.8,1.5,12)*dt);
+ const t=controls.target.clone().add(m),r=Math.hypot(t.x,t.z),lim=WR+3; // the view keeps the world in reach
+ if(r>lim)m.x-=t.x*(1-lim/r),m.z-=t.z*(1-lim/r);
+ controls.target.add(m);cam.position.add(m);}
 
 /* ---------- sizes ---------- */
 let vw=1,vh=1;
@@ -2121,6 +2227,7 @@ function loop(now){
   if(track&&S.af&&!busy&&m.point){const d=Math.max(m.d,L().minF);afName=m.name;afNear=m.d<L().minF;if(Math.abs(d/S.fd-1)>.01){S.fd=d;sync();}}} // continuous AF while following
  updateBeams(ts);highlight(ts);
  if(hoverDirty){hoverDirty=false;doHover();}
+ if(walkKeys.size)walk(dt);
  controls.update();
  const afb=$('#afb');afb.style.left=(S.afx+1)*50+'%';afb.style.top=(1-S.afy)*50+'%';afb.classList.toggle('ok',now-afOk<900);
  renderer.shadowMap.needsUpdate=true;
