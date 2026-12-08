@@ -166,6 +166,7 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
    <div class="seg" role="group" aria-label="Viewpoint"><button id="vWorld" type="button">World</button><button id="vCam" type="button">Camera</button></div>
    <button class="tog" id="tCut" type="button" aria-pressed="true">Cut-away</button>
    <button class="tog" id="tRays" type="button" aria-pressed="true">Light rays</button>
+   <button class="tog" id="tMove" type="button" aria-pressed="false">Move tripod</button>
   </div>
  </header>
  <div class="tip" id="tip" hidden></div>
@@ -230,8 +231,9 @@ const view=$('#view'), dispBox=$('#display'), disp=$('#disp'), dctx=disp.getCont
 const AP=[2.8,3.5,4,4.5,5.6,6.3,8,11,16,22,32];
 const SH=[30,15,8,4,2,1,1/2,1/4,1/8,1/15,1/30,1/60,1/125,1/250,1/500,1/1000,1/2000,1/4000];
 const ISO=[100,200,400,800,1600,3200,6400,12800];
-// body: 'd' DSLR or 'm' mirrorless. esh: the mirrorless camera uses its electronic shutter.
-const S={v:4,body:'d',esh:false,lens:'zoom',ap:6,sh:13,iso:0,fl:24,fd:7,af:true,mode:'vf',yaw:0,pitch:.1,afx:0,afy:0,slow:true,rays:true,cut:true,tod:12,wb:'auto',play:false};
+// body: 'd' DSLR or 'm' mirrorless. esh: the mirrorless camera uses its electronic shutter. tx, tz: where the tripod
+// stands, in metres from its home at the world's centre.
+const S={v:4,body:'d',esh:false,lens:'zoom',ap:6,sh:13,iso:0,fl:24,fd:7,af:true,mode:'vf',yaw:0,pitch:.1,afx:0,afy:0,slow:true,rays:true,cut:true,tod:12,wb:'auto',play:false,tx:0,tz:0};
 const OMEGA=1.2; // windmill sail speed, rad/s: sets how much a slow shutter smears it
 const LENS={
  wide:{label:'Wide 10–22',kind:'wide-angle',name:'Wide-angle zoom 10–22 mm f/3.5',def:10,home:'windmill',f:[10,22],ap:[3.5,3.5],maxN:22,minF:.24,dist:[.14,.03],
@@ -441,6 +443,7 @@ function tag(m,id,clip){m.userData.part=id;m.userData.clip=!!clip;P[id].meshes.p
 
 /* ---------- the camera (lens points along -Z, units: 1 = 100 mm) ---------- */
 const A=-.03, ZS=.135; // lens axis height; sensor plane (mount at z=-.30, so 44 mm flange distance)
+// rig: the tripod head, 1.62 m up. Its home is the world's centre; moveTripod sets it down elsewhere, with the legs.
 const rig=new T.Group();rig.position.set(0,1.62,0);scene.add(rig);
 const tilt=new T.Group();rig.add(tilt);
 const camG=new T.Group();tilt.add(camG);
@@ -619,15 +622,17 @@ PARTS.forEach(p=>p.meshes.forEach(m=>{m.material=m.material.clone();m.userData.e
 dslrCam.layers.set(0);dslrCam.layers.enable(2); // sees the little world and the far backdrop only
 camG.add(dslrCam);dslrCam.position.set(0,A,-.95);
 attachBody(S.body);attachLens(S.lens);
-// tripod (layer 1: never in the photo)
+// tripod (layer 1: never in the photo). FEET: where its feet stand, round the point under the rig.
+const tripod=new T.Group();scene.add(tripod);
+const FEET=[0,1,2].map(i=>{const a=i/3*Math.PI*2+Math.PI/6;return V(Math.cos(a)*.95,0,Math.sin(a)*.95);});
 {
- const mT=std(0x2a2c30,{roughness:.4,metalness:.6}),tri=new T.Group();scene.add(tri);
+ const mT=std(0x2a2c30,{roughness:.4,metalness:.6});
  const top=V(0,1.1,0);
- for(let i=0;i<3;i++){const a=i/3*Math.PI*2+Math.PI/6,foot=V(Math.cos(a)*.95,0,Math.sin(a)*.95),len=top.distanceTo(foot);const leg=add(tri,new T.CylinderGeometry(.028,.02,len,8),mT);leg.position.copy(top).add(foot).multiplyScalar(.5);leg.quaternion.setFromUnitVectors(V(0,1,0),top.clone().sub(foot).normalize());}
- add(tri,new T.CylinderGeometry(.1,.09,.12,16),mT,[0,1.08,0]);
- add(tri,new T.CylinderGeometry(.035,.035,.5,10),mT,[0,.85,0]);
+ for(const foot of FEET){const len=top.distanceTo(foot);const leg=add(tripod,new T.CylinderGeometry(.028,.02,len,8),mT);leg.position.copy(top).add(foot).multiplyScalar(.5);leg.quaternion.setFromUnitVectors(V(0,1,0),top.clone().sub(foot).normalize());}
+ add(tripod,new T.CylinderGeometry(.1,.09,.12,16),mT,[0,1.08,0]);
+ add(tripod,new T.CylinderGeometry(.035,.035,.5,10),mT,[0,.85,0]);
  add(rig,new T.CylinderGeometry(.07,.07,.08,16),mT,[0,-.49,0]);
- tri.traverse(o=>{o.layers.set(1);o.castShadow=true;});
+ tripod.traverse(o=>{o.layers.set(1);o.castShadow=true;});
  rig.children.forEach(o=>{if(o!==tilt){o.layers.set(1);o.castShadow=true;}});
 }
 
@@ -638,19 +643,23 @@ function wadd(parent,geo,mat,p,r,s){const m=add(parent,geo,mat,p,r,s);m.castShad
 const polar=(deg,r,y=0)=>V(-Math.sin(deg*Math.PI/180)*r,y,-Math.cos(deg*Math.PI/180)*r);
 // The plan of the world. WR: its radius. A stream runs from the pool under the waterfall, under the bridge,
 // into the duck pond on the side away from the dragonfly's reed. The oak stands clear of the view to the windmill.
+// The world is laid out round its centre, the tripod's home: each subject sits at a good distance there for its lens,
+// and many face the centre.
 const WR=13,Y=V(0,1,0),pondC=polar(185,5.2),HILL=polar(262,10.3),POOL=polar(262,8.6),OAK=polar(285,4.6),PROPC=polar(40,3.3);
 const streamPts=new T.CatmullRomCurve3([POOL,polar(250,6.6),polar(232,4.2),pondC.clone().add(V(1.28,0,-.226))]).getSpacedPoints(80);
 const nearStream=(p,d)=>streamPts.some(q=>Math.hypot(p.x-q.x,p.z-q.z)<d);
-// the bridge stands where the stream flows roughly toward the tripod, so the arch is seen from the side
+// the bridge stands where the stream flows roughly toward the centre, so the arch is seen from the side
 const BRIDGE_I=(()=>{const b=polar(244,5.5);let k=0;streamPts.forEach((q,i)=>{if(q.distanceTo(b)<streamPts[k].distanceTo(b))k=i;});return k;})(),BRIDGE=streamPts[BRIDGE_I];
 // lens: the lens that suits the subject. tip: shown when another lens is on. how: shown when that lens is on (text, or a function for text that changes).
 // night: replaces how while the animals sleep. moving: the camera follows it once aimed at it.
-// The animals' aim points are filled in once they are built.
+// The animals' aim points are filled in once they are built. A tip can be a function too, for a distance from the camera.
+// how far p is from the camera, rounded the way a person would say it
+const away=p=>{const d=p.distanceTo(rig.position);return d<1?Math.round(d*100)+' cm':'about '+(d<20?Math.round(d*2)/2:Math.round(d/10)*10)+' m';};
 const SUBJ={
  windmill:{name:'Windmill',p:V(0,2.4,-7)},
  lighthouse:{name:'Lighthouse',p:polar(60,7.3,2.6)},
  cottage:{name:'Log cabin',p:polar(125,6,.9)},
- toucan:{name:'Toucan',p:V(),lens:'tele',tip:'It sits on a branch about 8 m away. The telephoto lens at 400 mm makes it fill the frame.',how:'At 400 mm a small shake moves the picture a lot, so use a short shutter time. It hops along the branch now and then.',night:'It is asleep, with its bill turned back onto its body. At 400 mm in this light you need a long shutter time, so the tripod is a must.'},
+ toucan:{name:'Toucan',p:V(),lens:'tele',tip:()=>'It sits on a branch '+away(SUBJ.toucan.p)+' away. The telephoto lens at 400 mm makes it fill the frame.',how:'At 400 mm a small shake moves the picture a lot, so use a short shutter time. It hops along the branch now and then.',night:'It is asleep, with its bill turned back onto its body. At 400 mm in this light you need a long shutter time, so the tripod is a must.'},
  pond:{name:'Duck pond',p:polar(185,5.2,.25)},
  dragonfly:{name:'Dragonfly',p:V(),lens:'tele',tip:'It is small and far away. Use the telephoto lens.',how:'It rests on this reed, flies a loop over the pond, then comes back. Try 1/2000 s to freeze its wings.',night:'It rests on the reed until the sun comes back.'},
  balloon:{name:'Balloon',p:polar(240,7.4,5.2)},
@@ -658,15 +667,15 @@ const SUBJ={
  butterfly:{name:'Butterfly',p:V(),lens:'macro',tip:'The macro lens focuses close enough to fill the frame with it.',how:'It opens and closes its wings in the sun, and sometimes flies a short loop. Close the aperture to f/11 or more to get it sharp from front to back.',night:'It sleeps on the flower with its wings closed.'},
  ladybird:{name:'Ladybird',p:V(),lens:'macro',tip:'It is only 8 mm long. The macro lens shows it almost at life size.',how:'It walks up and down the leaf. At this distance the sharp zone is about 1 mm deep, so try f/16 or f/22.',night:'It sits still on the leaf until morning.'},
  bridge:{name:'Stone bridge',p:V(),lens:'wide',tip:'Use the wide-angle lens. It takes in the bridge, the stream and the waterfall in one picture.',how:'The stream leads the eye from the bridge to the waterfall. At 10 mm near things look big and far things look small, so the scene seems deep.'},
- oak:{name:'Oak and swing',p:V(),lens:'wide',tip:'The oak is about 5 m tall and only 4 m away. The wide-angle lens fits all of it in the frame.',how:'At 10 mm the whole tree fits. Tilt the camera up and the trunk seems to lean back: wide lenses do this to tall things. The swing moves in the wind, so a long shutter time blurs it.'},
+ oak:{name:'Oak and swing',p:V(),lens:'wide',tip:()=>'The oak is about 5 m tall and '+away(SUBJ.oak.p)+' away. The wide-angle lens fits all of it in the frame.',how:'At 10 mm the whole tree fits. Tilt the camera up and the trunk seems to lean back: wide lenses do this to tall things. The swing moves in the wind, so a long shutter time blurs it.'},
  waterfall:{name:'Waterfall',p:V(),lens:'zoom',tip:'The all-round zoom suits it: zoom from the whole hill in to the falling water.',how:'A short shutter time, such as 1/1000 s, freezes the drops. A long one, such as 1/2 s, turns the water into soft white lines. In bright sun even f/22 needs about 1/30 s. Wait for blue hour: then 1/2 s at f/8 is about right.'},
  train:{name:'Steam train',p:V(),lens:'zoom',moving:true,tip:'Use the all-round zoom: wide while it runs behind the trees, longer when it crosses the sea.',how:'The camera follows it and keeps it in focus (continuous AF). At 1/1000 s everything is sharp. At 1/15 s the train stays sharp, because the camera turns with it, but the land behind it blurs. This is called panning. In full sun, 1/15 s is too bright even at f/22, so try it at golden hour.',night:'Its lamp and windows are lit. The camera turns with it, so with a long shutter time the train stays sharp while the land blurs.'},
  propeller:{name:'Propeller',p:V(),lens:'zoom',tip:'Use the all-round zoom at about 50 mm. Then the whole propeller fits in the frame.',how:propHow},
  bee:{name:'Bumblebee',p:V(),lens:'macro',tip:'It is about 2 cm long. The macro lens can make it fill much of the frame.',how:'It visits three thistles and stays on each for about two seconds. Wait until it lands, then shoot. Its wings beat about 200 times a second, so they blur at almost any shutter time.',night:'It sleeps on the thistle, holding on with its legs. It waits for the morning sun to warm it.'},
  web:{name:'Spider web',p:V(),lens:'macro',tip:'The macro lens shows each thread and each drop of dew.',how:'Dew forms at night and dries by mid-morning. At sunrise the low sun is behind the web, and the drops shine. The web is turned a little, so close the aperture to f/16 or more to get more of it sharp.',night:'Dew is forming on the threads. Come back at sunrise, when the low sun shines through the drops.'},
- boat:{name:'Sailboat',p:V(),lens:'tele',moving:true,tip:'It sails about 10 m away, beyond the lighthouse. The telephoto lens brings it close.',how:'The camera follows it and keeps it in focus (continuous AF). Every 30 s the steam train crosses the sea behind it.'},
- owl:{name:'Owl',p:V(),lens:'tele',tip:'It lives in the hollow of the old tree, 10.5 m away. Use the telephoto lens.',how:'It sleeps inside the hole by day, and only its face shows. Come back at night: then it sits at the edge of the hole.',night:'It is awake. It turns its head in quick moves, then holds still. Use the widest aperture and a high ISO, such as 6400: then about 1 s is enough. Take the photo while it holds still.'},
- plane:{name:'Plane',p:V(),lens:'tele',moving:true,tip:'It flies low over the sea, about 110 m away. Only the telephoto lens makes it big enough.',how:planeHow},
+ boat:{name:'Sailboat',p:V(),lens:'tele',moving:true,tip:()=>'It sails '+away(SUBJ.boat.p)+' away, out on the sea. The telephoto lens brings it close.',how:'The camera follows it and keeps it in focus (continuous AF). Every 30 s the steam train crosses the sea behind it.'},
+ owl:{name:'Owl',p:V(),lens:'tele',tip:()=>'It lives in the hollow of the old tree, '+away(SUBJ.owl.p)+' away. Use the telephoto lens.',how:'It sleeps inside the hole by day, and only its face shows. Come back at night: then it sits at the edge of the hole.',night:'It is awake. It turns its head in quick moves, then holds still. Use the widest aperture and a high ISO, such as 6400: then about 1 s is enough. Take the photo while it holds still.'},
+ plane:{name:'Plane',p:V(),lens:'tele',moving:true,tip:()=>'It flies low over the sea, '+away(planeNear())+' away at its closest. Only the telephoto lens makes it big enough.',how:planeHow},
  // sky: up only at night; p follows the moon
  moon:{name:'Moon',p:V(),sky:true,lens:'tele',tip:'Use the telephoto lens at 400 mm to make it big.',how:'It is lit by the sun, so it needs about the same exposure as a sunny day: try f/8, 1/250 s, ISO 100. With night settings it turns into a white disc.'}
 };
@@ -694,12 +703,13 @@ function mergeStatic(g){
 // a thin rod between two points (ropes, legs, feelers)
 function rod(parent,a,b,r,mat){const m=add(parent,new T.CylinderGeometry(r,r,a.distanceTo(b),5),mat);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(V(0,1,0),b.clone().sub(a).normalize());return m;}
 const GRASS=0x78bf55;
-const plinth=wadd(world,new T.CylinderGeometry(WR,WR,.3,96),wm(GRASS),[0,-.15,0]);plinth.castShadow=false;
+const plinth=wadd(world,new T.CylinderGeometry(WR,WR,.3,96),wm(GRASS),[0,-.15,0]);plinth.castShadow=false;plinth.userData.ground=true;
 wadd(world,new T.CylinderGeometry(WR,WR-.3,.5,96),wm(0x7a5434),[0,-.55,0]);
-wadd(world,new T.CylinderGeometry(1.35,1.35,.02,32),wm(0xe2cd96),[0,.01,0]).castShadow=false;
+const HOME_R=1.35,pad=wadd(world,new T.CylinderGeometry(HOME_R,HOME_R,.02,32),wm(0xe2cd96),[0,.01,0]); // the sand circle at the tripod's home
+pad.castShadow=false;pad.userData.ground=true;
 // The sea lies behind the lighthouse (60°), between the compass angles SEA0 and SEA1. Trees and flowers keep out of
 // that sector (see sea() below). Inside the world its coast curves in from the rim, with bays and points; it comes
-// no closer to the tripod than 6.5 m.
+// no closer to the centre than 6.5 m.
 const SEA0=35,SEA1=95;
 const seaCoast=deg=>{const u=clamp((deg-SEA0)/(SEA1-SEA0),0,1),b=4*u*(1-u);return 7+(WR+.1-7)*(1-Math.pow(b,.35))+b*(.32*Math.sin(u*11+.4)+.18*Math.sin(u*23+1)+.09*Math.sin(u*51+2.3));};
 // The waves are worked out in the shader from the time uT, so a long exposure blurs them like the rest of the world.
@@ -714,7 +724,7 @@ seaM.onBeforeCompile=s=>{Object.assign(s.uniforms,seaU);
 float wv(vec2 d,float a,float l,float c,float px,inout vec2 g){float k=6.2832/l,f=k*(dot(vSW,d)-c*uT);a*=clamp(1.-px*4./l,0.,1.);g+=a*k*cos(f)*d;return a*sin(f);}
 `+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
  float px=length(fwidth(vSW)),r=length(vSW);vec2 g=vec2(0.),dIn=-vSW/r;
- // the swell: rings round the tripod that roll in to the coast, with smaller waves across them
+ // the swell: rings round the centre that roll in to the coast, with smaller waves across them
  float k1=6.2832/1.7,f1=-k1*(r+.9*uT),a1=.03*clamp(1.-px*4./1.7,0.,1.);g+=a1*k1*cos(f1)*dIn;
  float h=a1*sin(f1)+wv(vec2(.574,.819),.012,.8,.7,px,g)+wv(vec2(.966,-.259),.008,.47,.55,px,g)+wv(vec2(-.174,.985),.003,.19,.35,px,g);
  vec3 nW=normalize(vec3(-g.x,1.,-g.y));
@@ -741,7 +751,7 @@ const seaRing=(r0,r1)=>{const g=new T.RingGeometry(r0,r1,32,1,(SEA0+90)*Math.PI/
  for(let j=0;j<=N;j++){const d=SEA0+(SEA1-SEA0)*j/N,rc=Math.min(seaCoast(d),R);
   for(let k=0;k<=M;k++){const p=polar(d,rc+(R-rc)*(k/M)**2);pos.push(p.x,0,p.z);sh.push(k?toCoast(p):0);
    if(j<N&&k<M){const a=j*(M+1)+k,b=a+M+1;idx.push(a,b,a+1,b,b+1,a+1);}}}
- add(world,flatGeo(pos,idx,{aShore:new T.Float32BufferAttribute(sh,1)}),seaM,[0,.025,0]).receiveShadow=true;
+ const sea=add(world,flatGeo(pos,idx,{aShore:new T.Float32BufferAttribute(sh,1)}),seaM,[0,.025,0]);sea.receiveShadow=true;sea.userData.what='the sea';
  // the beach: wet sand at the water, dry sand inland. It starts a little under the water, so no grass shows at the edge.
  const bp=[],bc=[],bi=[],wet=new T.Color(0xc2a66e),dry=new T.Color(0xe8d49c);let n=0;
  for(let j=0;j<=N;j++){const p=cst[j];if(p.length()>WR-.1)continue;
@@ -749,7 +759,7 @@ const seaRing=(r0,r1)=>{const g=new T.RingGeometry(r0,r1,32,1,(SEA0+90)*Math.PI/
   if(qd>SEA0&&qd<SEA1&&q.length()>seaCoast(qd))nm.negate(); // now nm points inland
   [[-.12,wet],[0,wet],[.5,dry]].forEach(([o,c])=>{const v=p.clone().addScaledVector(nm,o);v.setLength(Math.min(v.length(),WR-.02));bp.push(v.x,0,v.z);bc.push(c.r,c.g,c.b);});
   if(n){const a=3*(n-1),b=3*n;bi.push(a,b,a+1,b,b+1,a+1,a+1,b+1,a+2,b+1,b+2,a+2);}n++;}
- add(world,flatGeo(bp,bi,{color:new T.Float32BufferAttribute(bc,3)}),std(0xffffff,{vertexColors:true,roughness:1,envMapIntensity:.3}),[0,.012,0]).receiveShadow=true;}
+ const beach=add(world,flatGeo(bp,bi,{color:new T.Float32BufferAttribute(bc,3)}),std(0xffffff,{vertexColors:true,roughness:1,envMapIntensity:.3}),[0,.012,0]);beach.receiveShadow=true;beach.userData.ground=true;}
 const grp=(k,p)=>{const g=new T.Group();g.position.copy(p);world.add(g);if(k)g.userData.subject=k;return g;};
 // windmill
 const sails=(()=>{const g=grp('windmill',polar(0,7));
@@ -764,7 +774,7 @@ const sails=(()=>{const g=grp('windmill',polar(0,7));
  return hub;})();
 // sheep: woolly bodies, dark faces; each lowers its head to graze now and then (sheepAnim)
 const flock=[];
-function sheep(p,ry,ph){const g=grp(null,p);g.rotation.y=ry;const wool=wm(0xf6f4ee),dk=wm(0x2b2a2a),face=wm(0x3a3533);
+function sheep(p,ry,ph){const g=grp(null,p);g.rotation.y=ry;g.userData.what='a sheep';const wool=wm(0xf6f4ee),dk=wm(0x2b2a2a),face=wm(0x3a3533);
  [[0,.44,0,.27],[.17,.46,.05,.22],[-.17,.45,-.04,.23],[.05,.56,.08,.19],[-.08,.57,-.08,.18],[.02,.41,.17,.2],[0,.42,-.17,.2],[-.3,.47,0,.13]].forEach(([x,y,z,r])=>wadd(g,new T.IcosahedronGeometry(r,1),wool,[x,y,z]));
  [[.15,.1],[-.15,.1],[.15,-.1],[-.15,-.1]].forEach(([x,z])=>{wadd(g,new T.CylinderGeometry(.028,.025,.28,6),dk,[x,.16,z]);wadd(g,new T.CylinderGeometry(.032,.034,.04,6),wm(0x141414),[x,.02,z]);}); // legs and hooves
  const nk=new T.Group();nk.position.set(.3,.52,0);g.add(nk); // the head turns down from the neck
@@ -789,7 +799,7 @@ const beacon=(()=>{const g=grp('lighthouse',polar(60,7.3));
  beamM.map=new T.CanvasTexture(c);
  [1,-1].forEach(sx=>{const geo=new T.CylinderGeometry(.08,1,6,20,1,true);geo.translate(0,-3,0);geo.rotateZ(sx*Math.PI/2);const m=add(b,geo,beamM);m.renderOrder=2;m.raycast=()=>{};});
  return b;})();
-// a log cabin in the woods. Its gable faces the tripod, a porch runs along the front, and smoke rises from the stone chimney.
+// a log cabin in the woods. Its gable faces the centre, a porch runs along the front, and smoke rises from the stone chimney.
 // The windows show life inside (cabinAnim): a fire, someone who walks past or looks out, a cat on the sill,
 // a kitchen light that comes on and goes off, and a bedroom light under the roof that goes out late in the evening.
 const smoke=[];let chimTop=V();const cotL=new T.PointLight(0xffb066,0,3.5,2),cabin={};
@@ -862,7 +872,7 @@ const smoke=[];let chimTop=V();const cotL=new T.PointLight(0xffb066,0,3.5,2),cab
  [-1,1].forEach(s=>{[.35,.92,1.5].forEach(x=>wadd(g,new T.CylinderGeometry(.035,.04,.55,6),logM,[s*x,.27,2.15]));
   [.24,.44].forEach(y=>wadd(g,new T.CylinderGeometry(.022,.022,1.2,6),logM,[s*.925,y,2.15],[0,0,Math.PI/2]));});
  mergeStatic(g);g.updateMatrixWorld(true);chimTop=g.localToWorld(V(1.05,2.32,-.35));
- for(let i=0;i<6;i++){const m=add(world,new T.IcosahedronGeometry(1,1),new T.MeshStandardMaterial({color:0xf2f2f2,roughness:1,transparent:true,opacity:.6,depthWrite:false,flatShading:true}));smoke.push(m);}}
+ for(let i=0;i<6;i++){const m=add(world,new T.IcosahedronGeometry(1,1),new T.MeshStandardMaterial({color:0xf2f2f2,roughness:1,transparent:true,opacity:.6,depthWrite:false,flatShading:true}));m.userData.air=true;smoke.push(m);}}
 // duck pond
 // its water is laid next to the stream that feeds it (see flowWater)
 const ducks=[],dfy={w:[]},pondG=grp('pond',pondC);
@@ -919,7 +929,7 @@ function wicker(){const W=128,H=96,c=document.createElement('canvas');c.width=W;
  for(let j=0;j<rows;j++)for(let k=0;k<stakes;k++)cane(k*sw,j*rh+1,sw,rh-2,true,(j+k)%2?.82:1); // a weaver is darker where it goes behind a stake
  for(let j=0;j<rows;j++)for(let k=0;k<stakes;k++)if((j+k)%2)cane(k*sw+sw/2-3,j*rh-1,6,rh+2,false,.95); // the stake shows where the weaver is behind it
  const t=new T.CanvasTexture(c);t.anisotropy=4;return t;}
-const balloon=(()=>{const g=grp('balloon',polar(240,7.4,5.2));
+const balloon=(()=>{const g=grp('balloon',polar(240,7.4,5.2));g.userData.air=true;
  for(let i=0;i<10;i++)wadd(g,new T.SphereGeometry(1,3,14,i/10*Math.PI*2,Math.PI*2/10),wm(i%2?0xffc21a:0xe0402e,{side:T.DoubleSide}),[0,0,0],null,[1,1.18,1]);
  wadd(g,new T.CylinderGeometry(.32,.5,.35,10,1,true),wm(0xe0402e,{side:T.DoubleSide}),[0,-1.2,0]);
  // the basket: woven wicker, a padded leather rim, a pole at each corner and two sandbags on the outside
@@ -933,18 +943,18 @@ const balloon=(()=>{const g=grp('balloon',polar(240,7.4,5.2));
   wadd(g,new T.SphereGeometry(1,8,6),wm(0xc9b48a),[x*.17,-1.9,.252],null,[.045,.06,.035]);});
  [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([x,z])=>{const a=V(x*.3,-1.35,z*.3),b=V(x*.18,-1.7,z*.18),m=add(g,new T.CylinderGeometry(.008,.008,a.distanceTo(b),4),wm(0x4a3a2a));m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(V(0,1,0),a.clone().sub(b).normalize());});
  return mergeStatic(g);})();
-// sunflowers close to the tripod: the subject for shallow depth of field
+// sunflowers close to the centre: the subject for shallow depth of field
 {const g=grp('sunflowers',polar(300,2.75));
  [[0,0,1.55],[.45,.25,1.3],[-.35,.35,1.72],[.15,-.4,1.42]].forEach(([x,z,h])=>{
   wadd(g,new T.CylinderGeometry(.035,.045,h,6),wm(0x4f8f32),[x,h/2,z]);
   wadd(g,new T.SphereGeometry(1,6,4),wm(0x5c9e3a),[x+.12,h*.45,z],[0,0,-.6],[.16,.05,.08]);
   wadd(g,new T.SphereGeometry(1,6,4),wm(0x5c9e3a),[x-.12,h*.6,z],[0,0,.6],[.16,.05,.08]);
-  const hd=new T.Group();hd.position.set(x,h,z);g.add(hd);hd.lookAt(rig.position);
+  const hd=new T.Group();hd.position.set(x,h,z);g.add(hd);hd.lookAt(0,1.62,0); // toward the camera at home
   wadd(hd,new T.CylinderGeometry(.17,.17,.07,20),wm(0x5a3418),[0,0,0],[Math.PI/2,0,0]);
   for(let i=0;i<14;i++){const a=i/14*Math.PI*2;wadd(hd,new T.SphereGeometry(1,6,4),wm(0xffc21a),[Math.cos(a)*.27,Math.sin(a)*.27,-.01],[0,0,a-Math.PI/2],[.075,.17,.025]);}});}
 // a tall tree near the far edge, with a toucan on a bare branch (subject for the telephoto lens)
 const tou={};let touTree=null;
-{const g=grp(null,polar(155,8.1));g.lookAt(0,0,0);touTree=g; // local +z faces the tripod, so the branch (local x) is seen side-on
+{const g=grp(null,polar(155,8.1));g.lookAt(0,0,0);touTree=g;g.userData.what='the toucan\'s tree'; // local +z faces the centre, so the branch (local x) is seen side-on
  const bark=wm(0x5d4330),lf=[wm(0x2f7a43),wm(0x3f8f3a)];
  wadd(g,new T.CylinderGeometry(.15,.24,1.9,7),bark,[0,.95,0]);
  wadd(g,new T.CylinderGeometry(.1,.15,1.3,7),bark,[-.06,2.5,0],[0,0,.09]);
@@ -983,7 +993,7 @@ const tou={};let touTree=null;
  const tl=new T.Group();tl.position.set(0,.06,-.1);b.add(tl);tou.tl=tl;
  [-2,-1,0,1,2].forEach(i=>wadd(tl,new T.BoxGeometry(.016,.012,.17),blk,[i*.012,-Math.abs(i)*.002,-.085],[0,i*.05,0]));
  [b,hd,lb,tl,...tou.w].forEach(mergeStatic);}
-// close to the tripod: a mossy stump with a daisy, and a coneflower (subjects for the macro lens).
+// close to the centre: a mossy stump with a daisy, and a coneflower (subjects for the macro lens).
 // Tiny parts do not receive shadows: the shadow map is far too coarse for them.
 const lady={},bfly={};
 const wingTex=(()=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
@@ -999,9 +1009,8 @@ const wingTex=(()=>{const c=document.createElement('canvas');c.width=c.height=25
 let ladyLeaf=null,coneF=null;
 {const leafM=std(0x4f9a35,{roughness:.55}),stemM=std(0x467f2c,{roughness:.6}),blk=std(0x0d0d0f,{roughness:.35}),dk=std(0x2a2118,{roughness:.8});
  const sp=polar(337,1.07);
- wadd(world,new T.CylinderGeometry(.15,.19,.6,9),wm(0x6b4a33),[sp.x,.3,sp.z]);
- wadd(world,new T.CylinderGeometry(.152,.152,.02,9),wm(0x5c9e3a),[sp.x,.61,sp.z]);
- const a=grp(null,polar(335,1.038,.62));a.lookAt(0,.62,0); // +z faces the tripod
+ [wadd(world,new T.CylinderGeometry(.15,.19,.6,9),wm(0x6b4a33),[sp.x,.3,sp.z]),wadd(world,new T.CylinderGeometry(.152,.152,.02,9),wm(0x5c9e3a),[sp.x,.61,sp.z])].forEach(m=>{m.userData.what='the mossy stump';});
+ const a=grp(null,polar(335,1.038,.62));a.userData.what='the daisy';a.lookAt(0,.62,0); // +z faces the centre
  add(a,new T.CylinderGeometry(.0025,.0035,.44,6),stemM,[0,.22,0]).castShadow=true;
  const hA=new T.Group();hA.position.set(0,.44,0);hA.rotation.x=.5;a.add(hA);
  add(hA,new T.SphereGeometry(.006,12,8),std(0xf2c12e,{roughness:.6}),[0,.001,0],null,[1,.55,1]);
@@ -1025,7 +1034,7 @@ let ladyLeaf=null,coneF=null;
  add(lb,new T.SphereGeometry(.0011,10,6),blk,[0,.0004,.0055]);
  lady.legs=[0,1,2,3,4,5].map(i=>{const x=i<3?1:-1,h=new T.Group();h.position.set(x*.0018,.0003,.002-(i%3)*.002);lb.add(h);rod(h,V(),V(x*.0038,-.0006,0),.00018,blk);return h;});
  // coneflower; the butterfly rests on top of its cone
- const c=grp(null,polar(320,1.3));c.lookAt(0,0,0);coneF=c;
+ const c=grp(null,polar(320,1.3));c.userData.what='the coneflower';c.lookAt(0,0,0);coneF=c;
  add(c,new T.CylinderGeometry(.003,.005,1.03,6),stemM,[0,.515,0]).castShadow=true;
  [[.35,.5],[.6,-2.3]].forEach(([y,r])=>{const l=new T.Group();l.position.set(0,y,0);l.rotation.y=r;c.add(l);add(l,new T.SphereGeometry(1,10,6),leafM,[0,.03,.06],[-.5,0,0],[.012,.0015,.065]).castShadow=true;});
  const hd=new T.Group();hd.position.set(0,1.03,0);c.add(hd);
@@ -1049,7 +1058,7 @@ SUBJ.ladybird.p.copy(ladyLeaf.localToWorld(V(0,.002,.026)));
 // trees, rocks and wild flowers, placed by a fixed seed so the world is the same on every visit.
 // Each kind is one instanced mesh, so sixty trees cost three draw calls.
 {let seed=11;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
- // no tree in front of a subject or just behind it, seen from the tripod: [compass°, distance].
+ // no tree in front of a subject or just behind it, seen from the centre: [compass°, distance].
  // [40,12.1] and [85,12.1] keep the view over the sea clear, for the train on the crossing and the sailboat.
  const keep=[[0,7],[40,12.1],[60,7.3],[85,12.1],[125,6],[140,10.5],[155,8.1],[185,5.2],[240,7.4],[244,5.5],[262,10.3],[285,4.6],[300,2.75]];
  const ang=(a,d)=>Math.abs(((a-d+540)%360)-180),sea=(a,r)=>a>30&&a<100&&r>5.6;
@@ -1060,13 +1069,14 @@ SUBJ.ladybird.p.copy(ladyLeaf.localToWorld(V(0,.002,.026)));
  const inst=(geo,mat,n)=>{const m=new T.InstancedMesh(geo,mat,n);m.castShadow=m.receiveShadow=true;m.frustumCulled=false;world.add(m);return m;}; // instances spread over the world: no culling by the base shape
  const pines=trees.filter(t=>t.pine).length,M=new T.Matrix4(),Lm=new T.Matrix4(),q=new T.Quaternion(),one=new T.Quaternion(),sv=V();
  const tr=inst(new T.CylinderGeometry(.08,.1,.55,6),wm(0x6b4a33),trees.length),co=inst(new T.ConeGeometry(1,1,7),wm(0x2f7a43),pines*3),ic=inst(new T.IcosahedronGeometry(1,0),wm(0x5fae46),(trees.length-pines)*2);
+ tr.userData.what=co.userData.what=ic.userData.what='a tree';
  // one part of a tree: at x,y,z in the tree's own frame, scaled sx,sy,sz
  const put=(im,k,t,x,y,z,sx,sy,sz)=>{M.compose(t.p,q.setFromAxisAngle(Y,t.ry),sv.setScalar(t.s));Lm.compose(V(x,y,z),one,V(sx,sy,sz));im.setMatrixAt(k,M.multiply(Lm));};
  let nc=0,ni=0;
  trees.forEach((t,i)=>{put(tr,i,t,0,.27,0,1,1,1);
   if(t.pine)[[.55,.9,.8],[.42,.75,1.25],[.28,.6,1.65]].forEach(([rr,h,y])=>put(co,nc++,t,0,y,0,rr,h,rr));
   else{put(ic,ni++,t,0,1.05,0,.6,.6,.6);put(ic,ni++,t,.3,1.4,.1,.4,.4,.4);}});
- const rk=inst(new T.DodecahedronGeometry(1,0),wm(0x9a9c9f),16);let nr=0;
+ const rk=inst(new T.DodecahedronGeometry(1,0),wm(0x9a9c9f),16);rk.userData.what='a rock';let nr=0;
  for(let i=0;i<300&&nr<16;i++){const a=rnd()*360,r=3+rnd()*8.2,p=polar(a,r,.08);if(!free(p,a,r,12))continue;M.compose(p,q.setFromAxisAngle(Y,rnd()*6),sv.setScalar(.2+rnd()*.25));rk.setMatrixAt(nr++,M);}
  rk.count=nr;
  // wild flowers, about 20 cm tall: a stem with two leaves, five petals cupped upward round a centre, the head nodding
@@ -1084,9 +1094,10 @@ SUBJ.ladybird.p.copy(ladyLeaf.localToWorld(V(0,.002,.026)));
   M.compose(p,q.setFromEuler(e.set((rnd2()-.5)*.3,rnd2()*Math.PI*2,(rnd2()-.5)*.3,'YXZ')),sv.setScalar(.8+rnd2()*.5));
   stem.setMatrixAt(k,M);petals.setMatrixAt(k,M);centres.setMatrixAt(k,M);
   petals.setColorAt(k,c.setHex(cols[k%5]));centres.setColorAt(k,c.setHex(cols[k%5]===0xffd23f?0x9a5a22:0xffc21a));k++;}
- stem.count=petals.count=centres.count=k;}
+ stem.count=petals.count=centres.count=k;
+ [stem,petals,centres].forEach(m=>{m.userData.soft=true;});} // the tripod may stand among them (see spotBlock)
 // clouds that drift over the world
-const clouds=[0,1,2].map(i=>{const g=grp(null,V());[[0,0,0,.7],[.7,.1,.1,.55],[-.7,-.05,0,.5],[.3,.35,-.2,.5],[-.2,.2,.35,.45]].forEach(([x,y,z,r])=>wadd(g,new T.IcosahedronGeometry(r,1),wm(0xffffff,{roughness:1}),[x,y,z]));g.scale.setScalar(1+i*.2);return g;});
+const clouds=[0,1,2].map(i=>{const g=grp(null,V());g.userData.air=true;[[0,0,0,.7],[.7,.1,.1,.55],[-.7,-.05,0,.5],[.3,.35,-.2,.5],[-.2,.2,.35,.45]].forEach(([x,y,z,r])=>wadd(g,new T.IcosahedronGeometry(r,1),wm(0xffffff,{roughness:1}),[x,y,z]));g.scale.setScalar(1+i*.2);return g;});
 function setWorld(t){
  sails.rotation.z=t*OMEGA;beacon.rotation.y=t*1.4;
  balloon.position.y=5.2+.25*Math.sin(t*.55);balloon.rotation.y=t*.08;
@@ -1268,7 +1279,7 @@ function ribbon(pts,wf,y,tile){
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return g;}
 const stream=water(.6,1.5,'#3f8fc4','10,40,70',7,64,256),falls=water(2.6,1.15,'#a8cbe2','40,90,140',19,128,512);
 const streamW=i=>.5+.16*i/80;
-add(world,ribbon(streamPts,streamW,.03,stream.tile),std(0xffffff,{map:stream.tex,roughness:.15,envMapIntensity:.9})).receiveShadow=true;
+{const m=add(world,ribbon(streamPts,streamW,.03,stream.tile),std(0xffffff,{map:stream.tex,roughness:.15,envMapIntensity:.9}));m.receiveShadow=true;m.userData.what='the stream';}
 // The pool and the pond hold the same water as the stream: its texture, its scroll and, in photos, its smear.
 // The texture is laid out from where the stream crosses the basin's edge (centre c, radius r), so it runs on without a seam.
 // Its lanes are twice as wide spF metres downstream (spB upstream), and the water is half as fast slow metres downstream.
@@ -1289,7 +1300,7 @@ function flowWater(c,r,spF,spB,slow){
  return m;}
 add(pondG,new T.CylinderGeometry(1.6,1.6,.04,64),flowWater(pondC,1.6,1.5,1e3,1.1),[0,.02,0]).receiveShadow=true; // spreads out and calms down
 
-// a rocky hill with the waterfall and its pool; local +z faces the tripod
+// a rocky hill with the waterfall and its pool; local +z faces the centre
 const hill=grp('waterfall',HILL);hill.lookAt(0,0,0);
 const foam=[];
 {const rock=wm(0x8e8a84),moss=wm(0x6f8f4a);
@@ -1313,7 +1324,7 @@ SUBJ.waterfall.p.copy(hill.localToWorld(V(0,1.2,.95)));
   for(const sd of[-1,1]){if(rnd()<.3)continue;const o=(streamW(i)/2+.06+rnd()*.06)*sd,pp=V(p.x+tz/l*o,.03,p.z-tx/l*o);
    if(pp.distanceTo(BRIDGE)<1.25||pp.distanceTo(pondC)<1.75)continue;mats.push(M.compose(pp,q.setFromAxisAngle(Y,rnd()*6),V(1,.6,1).multiplyScalar(.05+rnd()*.06)).clone());}}
  const im=new T.InstancedMesh(new T.DodecahedronGeometry(1,0),wm(0x9a9c9f),mats.length);mats.forEach((m,i)=>im.setMatrixAt(i,m));
- im.castShadow=im.receiveShadow=true;im.frustumCulled=false;world.add(im);}
+ im.castShadow=im.receiveShadow=true;im.frustumCulled=false;im.userData.what='a stone';world.add(im);}
 // a humped stone bridge across the stream; local x runs across the water
 {const p=BRIDGE,tg=streamPts[BRIDGE_I+1].clone().sub(streamPts[BRIDGE_I-1]);
  const g=grp('bridge',V(p.x,0,p.z));g.rotation.y=Math.atan2(tg.x,tg.z);
@@ -1325,13 +1336,13 @@ SUBJ.waterfall.p.copy(hill.localToWorld(V(0,1.2,.95)));
  [-.31,.24].forEach(z=>wadd(g,wall,wm2,[0,0,z]));
  SUBJ.bridge.p.set(p.x,.5,p.z);}
 
-// an old oak with a rope swing; local +z faces the tripod
+// an old oak with a rope swing; local +z faces the centre
 const swing={};
 {const g=grp('oak',OAK);g.lookAt(0,0,0);
  const bark=wm(0x5a4232),lf=[wm(0x3d7a2e),wm(0x4a8a37),wm(0x346a29)];
  wadd(g,new T.CylinderGeometry(.2,.32,2.6,8),bark,[0,1.3,0]);
  const limb=(a,b,r)=>{const m=rod(g,V(...a),V(...b),r,bark);m.castShadow=m.receiveShadow=true;};
- limb([0,2.2,0],[1.05,2.5,1.05],.075); // the swing branch: at 45° to the tripod, so the swing moves partly across the view
+ limb([0,2.2,0],[1.05,2.5,1.05],.075); // the swing branch: at 45° to the centre, so the swing moves partly across the view
  limb([0,2.4,0],[-1,3.1,-.3],.09);limb([0,2.5,0],[.5,3.3,-.8],.08);limb([0,2.55,0],[-.3,3.4,.7],.08);
  [[0,3.75,0,1.45],[1,3.35,.45,1],[-1.05,3.45,-.2,1.1],[.3,4.45,-.3,.95],[-.45,3.35,.9,.85],[.65,3.55,-.95,.9]].forEach(([x,y,z,r],i)=>wadd(g,new T.IcosahedronGeometry(r,0),lf[i%3],[x,y,z],[i,i*2,0],[1,.72,1]));
  const pv=new T.Group();pv.position.set(.62,2.38,.62);pv.rotation.y=-Math.PI/4;g.add(pv); // its x axis runs along the branch
@@ -1340,14 +1351,14 @@ const swing={};
  wadd(sw,new T.BoxGeometry(.5,.045,.17),wm(0x8a5a32),[0,-1.8,0]);
  g.updateMatrixWorld(true);SUBJ.oak.p.copy(g.localToWorld(V(0,3,0)));} // high enough on the trunk that 10 mm takes in the whole crown
 
-// three thistles with a bumblebee (macro): heads about 1 m up, 1.2 m from the tripod
+// three thistles with a bumblebee (macro): heads about 1 m up, 1.2 m from the centre
 const bee={f:[]};
 {const stem=std(0x5d8a45,{roughness:.7}),leafM=std(0x6f9a5a,{roughness:.75}),bud=std(0x5f8a40,{roughness:.8,flatShading:true}),tuft=std(0xa24fd0,{roughness:.9}),tuftTop=std(0xc070ec,{roughness:.95});
  [[5,1.26,.94],[8,1.22,1],[11.5,1.19,.97]].forEach(([a,r,h],i)=>{
-  const top=polar(a,r,h),base=polar(a+(i-1)*1.5,r+.03,0);
-  rod(world,base,top.clone().setY(h-.01),.0032,stem).castShadow=true;
-  [.34,.58].forEach((y,j)=>{const l=new T.Group();l.position.lerpVectors(base,top,y/h);l.rotation.y=i*2.1+j*2.6;world.add(l);add(l,new T.SphereGeometry(1,8,4),leafM,[0,.02,.05],[-.45,0,0],[.011,.0015,.06]);});
-  const hd=new T.Group();hd.position.copy(top);world.add(hd);
+  const top=polar(a,r,h),base=polar(a+(i-1)*1.5,r+.03,0),th=o=>{o.userData.what='the thistles';return o;};
+  th(rod(world,base,top.clone().setY(h-.01),.0032,stem)).castShadow=true;
+  [.34,.58].forEach((y,j)=>{const l=new T.Group();l.position.lerpVectors(base,top,y/h);l.rotation.y=i*2.1+j*2.6;world.add(th(l));add(l,new T.SphereGeometry(1,8,4),leafM,[0,.02,.05],[-.45,0,0],[.011,.0015,.06]);});
+  const hd=new T.Group();hd.position.copy(top);world.add(th(hd));
   add(hd,new T.IcosahedronGeometry(.012,1),bud,[0,-.002,0],null,[1,1.1,1]); // the faceted bud stands in for its spiny scales
   add(hd,new T.CylinderGeometry(.0125,.009,.012,16),tuft,[0,.011,0]);
   add(hd,new T.SphereGeometry(.0125,16,6,0,Math.PI*2,0,Math.PI/2),tuftTop,[0,.017,0],null,[1,.35,1]);
@@ -1356,7 +1367,7 @@ const bee={f:[]};
  {let s=5;const rnd=()=>(s=s*16807%2147483647)/2147483647,im=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,3,1),std(0xb860e6,{roughness:.9}),bee.f.length*120),M=new T.Matrix4(),q=new T.Quaternion();let n=0;
   for(const f of bee.f)for(let j=0;j<120;j++){const r=.0118*Math.sqrt(rnd()),a=rnd()*Math.PI*2,k=r/.0125,dir=V(Math.cos(a)*k*.9,1,Math.sin(a)*k*.9).normalize(),l=.006+rnd()*.005,p=V(f.x+Math.cos(a)*r,f.y-.005+.004*(1-k*k),f.z+Math.sin(a)*r);
    im.setMatrixAt(n++,M.compose(p.addScaledVector(dir,l/2),q.setFromUnitVectors(Y,dir),V(.00024,l,.00024)));}
-  im.frustumCulled=false;world.add(im);}
+  im.frustumCulled=false;im.userData.what='the thistles';world.add(im);}
  // the bee: 2 cm long, facing +z, feet at its origin
  const b=new T.Group();b.userData.subject='bee';b.rotation.order='YXZ';world.add(b);bee.g=b;
  const fur=c=>std(c,{roughness:1}),blk=fur(0x17161a),yel=fur(0xf0c23a),wht=fur(0xf2efe6);
@@ -1386,7 +1397,7 @@ function beeAnim(t){ // 16 s: 2.4 s on a flower, walking and turning, then 1.6 s
  for(const h of bee.w){const sx=h.userData.sx;h.rotation.set(0,sx*lerp(Math.PI/2-.2,.3,spread),sx*fl*spread);}
 }
 
-// a spider web with dew, between two dry stalks (macro); turned 20° away from the tripod, so its depth tests the sharp zone
+// a spider web with dew, between two dry stalks (macro); turned 20° away from the centre, so its depth tests the sharp zone
 const web={};
 {const g=grp('web',polar(70,1.47));g.lookAt(0,0,0);g.rotateY(.35);
  const sw=new T.Group();g.add(sw);web.sw=sw; // sways in the wind about the stalks' feet
@@ -1409,7 +1420,7 @@ const web={};
  web.dewM=new T.MeshStandardMaterial({color:0xf4f8ff,roughness:.05,envMapIntensity:2,transparent:true,opacity:.9});
  const drops=new T.InstancedMesh(new T.SphereGeometry(1,10,8),web.dewM,dp.length);q.identity();
  dp.forEach(([p,r],i)=>{M.compose(p,q,V(r,r*1.1,r));drops.setMatrixAt(i,M);});drops.frustumCulled=false;sw.add(drops);web.drops=drops;
- // a garden spider, 1 cm long, head down at the hub on the tripod's side
+ // a garden spider, 1 cm long, head down at the hub on the side toward the centre
  const sp=new T.Group();sp.position.set(0,1.002,.0015);sw.add(sp);
  const brown=std(0x7a5232,{roughness:.6}),dk=std(0x3a2616,{roughness:.6}),cream=std(0xf1e6c8,{roughness:.6});
  add(sp,new T.SphereGeometry(.0055,14,10),brown,[0,.0058,.0016],null,[1,1.2,.8]);
@@ -1459,7 +1470,8 @@ const train={cars:[],puffs:[],rods:[]},TRAIN_T=30; // one lap every 30 s, the co
  const win=lamp(wm(0xe9dcc0),0,0xffc070,1.2); // a band of windows on both sides, lit at night
  for(let i=0;i<2;i++){const c=car(.85);wadd(c,new T.BoxGeometry(.44,.34,.8),maroon,[0,.37,0]);wadd(c,new T.BoxGeometry(.446,.1,.62),win,[0,.43,0]);
   wadd(c,new T.BoxGeometry(.48,.05,.84),roof,[0,.565,0]);wadd(c,new T.BoxGeometry(.3,.04,.7),roof,[0,.6,0]);[.27,-.27].forEach(z=>wadd(c,new T.BoxGeometry(.36,.1,.22),blk,[0,.12,z]));}
- for(let i=0;i<8;i++)train.puffs.push(add(world,new T.IcosahedronGeometry(1,1),new T.MeshStandardMaterial({color:0xf4f4f4,roughness:1,transparent:true,opacity:.6,depthWrite:false,flatShading:true})));}
+ for(let i=0;i<8;i++)train.puffs.push(add(world,new T.IcosahedronGeometry(1,1),new T.MeshStandardMaterial({color:0xf4f4f4,roughness:1,transparent:true,opacity:.6,depthWrite:false,flatShading:true})));
+ train.puffs.forEach(m=>{m.userData.air=true;});}
 // compass angle of a point s metres along the train from the engine's centre (negative: behind it) at time t
 const trainDeg=(t,s)=>((t/TRAIN_T*360+s/TR*180/Math.PI+200)%360+360)%360;
 function onTrack(g,deg){const a=deg*Math.PI/180;g.position.set(-Math.sin(a)*TR,.14,-Math.cos(a)*TR);g.rotation.y=Math.atan2(-Math.cos(a),Math.sin(a));}
@@ -1496,7 +1508,7 @@ function boatAnim(t){const w=t*Math.PI*2/40,d=(65+20*Math.sin(w))*Math.PI/180,r=
 
 // an old tree with a hollow, 10.5 m out between the cabin and the toucan's tree; an owl lives in it
 const owl={};
-{const g=grp(null,polar(140,10.5));g.lookAt(0,0,0); // the hollow faces the tripod
+{const g=grp(null,polar(140,10.5));g.userData.what='the owl\'s tree';g.lookAt(0,0,0); // the hollow faces the centre
  const bark=wm(0x4b3b2f),lf=wm(0x2f5f2a);
  wadd(g,new T.CylinderGeometry(.3,.42,3,9),bark,[0,1.5,0]);
  [[0,2.8,0,-.5,3.9,-.2,.11],[0,2.6,0,.8,3.5,-.1,.1],[0,2.2,0,-.75,2.9,.25,.08],[0,3,0,.3,4.1,.3,.08]].forEach(([a,b,c,d,e,f,r])=>{rod(g,V(a,b,c),V(d,e,f),r,bark).castShadow=true;});
@@ -1550,6 +1562,9 @@ function planeAnim(t){
  const ss=on?s:-PL.half;SUBJ.plane.p.set(nx*PL.d+wx*ss,PL.h,nz*PL.d+wz*ss); // while out of sight, it waits where it will come back
  g.position.copy(SUBJ.plane.p);if(!on)g.position.y=-1e4;g.rotation.y=Math.atan2(wx,wz);
  plane.flash=(t%1.3)<.07;}
+// the point of the plane's line nearest the camera
+function planeNear(){const c=PL.c*Math.PI/180,nx=-Math.sin(c),nz=-Math.cos(c),wx=-Math.cos(c),wz=Math.sin(c),r=rig.position,s=r.x*wx+r.z*wz;
+ return V(nx*PL.d+wx*s,PL.h,nz*PL.d+wz*s);}
 function planeHow(){const u=((wt%PL.T)+PL.T)%PL.T,fly=2*PL.half/PL.v;
  return'The camera follows it and keeps it in focus (continuous AF). '+(u<fly?'It crosses the sky in about '+Math.round(fly)+' s, then goes behind the hills.':'It comes out from behind the hills on the right in '+Math.ceil(PL.T-u)+' s.');}
 
@@ -1589,7 +1604,7 @@ float bladeF(float x,float h){float k=floor(x/${f(PR.P)});return k*2.*h+clamp(x-
 #include <alphamap_fragment>`);};
  m.customProgramCacheKey=()=>'prop'+(depthOnly?1:0);
  return m;}
-{const g=grp('propeller',PROPC);g.lookAt(0,0,0); // local +z faces the tripod: the propeller is seen face-on
+{const g=grp('propeller',PROPC);g.lookAt(0,0,0); // local +z faces the centre: from the tripod's home the propeller is seen face-on
  const wood=wm(0x8a6142),dark=wm(0x2b2f36);
  // the table: its top is 0.74 m up, and it ends just behind the propeller
  wadd(g,new T.BoxGeometry(.72,.04,1.02),wood,[0,.72,-.11]);
@@ -1600,7 +1615,7 @@ float bladeF(float x,float h){float k=floor(x/${f(PR.P)});return k*2.*h+clamp(x-
  rod(g,V(0,.93,-.53),V(0,.75,-.6),.003,wm(0xd9c08a)); // a cord ties the tail to the table
  wadd(g,new T.BoxGeometry(.05,.02,.04),dark,[0,.75,-.6]);
  mergeStatic(g);
- // the plane stands on its wheels; its nose points at the tripod, 0.2 m above the table
+ // the plane stands on its wheels; its nose points at the centre, 0.2 m above the table
  const pl=new T.Group();pl.position.y=.74;g.add(pl);
  const white=std(0xf4f2ee,{roughness:.4}),red=std(0xc8322b,{roughness:.4}),blk=std(0x1d1f22,{roughness:.6}),alu=std(0xb9bec4,{metalness:.6,roughness:.35});
  const fus=new T.LatheGeometry([V2(.001,-.56),V2(.022,-.55),V2(.05,-.3),V2(.068,-.05),V2(.072,.2),V2(.072,.36),V2(.001,.36)],16);fus.rotateX(Math.PI/2);
@@ -1623,7 +1638,7 @@ float bladeF(float x,float h){float k=floor(x/${f(PR.P)});return k*2.*h+clamp(x-
  wadd(pl,new T.BoxGeometry(.44,.012,.12),white,[0,.21,-.48]); // tail
  wadd(pl,new T.BoxGeometry(.012,.15,.13),red,[0,.28,-.5],[-.25,0,0]);
  mergeStatic(pl);
- // the propeller, in front of the cowling; it spins about the plane's long axis, anticlockwise as seen from the tripod
+ // the propeller, in front of the cowling; it spins about the plane's long axis, anticlockwise as seen from the front
  const disc=new T.Group();disc.position.set(0,.2,.456);pl.add(disc);
  const geo=new T.RingGeometry(PR.r,PR.R,96,3);
  const d0=add(disc,geo,propMat(true)),d1=add(disc,geo,propMat(false));d1.receiveShadow=true;
@@ -1826,12 +1841,12 @@ function point(p,instant){const d=p.clone().sub(rig.position),y=Math.atan2(-d.x,
 let trackAt=null;
 function trackP(){const s=SUBJ[track].p;if(!trackAt)return s;trackAt.o.updateWorldMatrix(true,false);const q=trackAt.o.localToWorld(trackAt.l.clone());return q.distanceTo(s)<20?q:s;}
 function aimAt(p,instant,key,holder){
- if(busy||swapping)return false;
+ if(busy||swapping||relocating)return false;
  const s=key&&SUBJ[key];track=null;
  if(s&&s.sky&&LIT.el>-2){toLive();capSet(s.name,'It is below the horizon now. It rises at sunset.',0);return false;}
  if(!instant&&p.distanceTo(rig.position)<LS().reach+.08){toLive();capSet('Too close for this lens','The front of the '+L().kind+' lens would hit '+(s?'the '+s.name.toLowerCase():'it')+'. '+(L().macro?'Pick something a little farther away.':'The macro lens is short enough to get this close.'),0);return false;}
  point(p,instant);if(s){S.afx=S.afy=0;}track=s&&s.moving&&!instant?key:null;trackAt=track&&holder?{o:holder,l:holder.worldToLocal(p.clone())}:null;pendingAF=!instant&&!track;toLive();
- if(s&&s.lens&&!instant)capSet(s.name,s.lens===S.lens?(LIT.sleep>.5&&s.night||val(s.how)):'Tip: '+s.tip,0);
+ if(s&&s.lens&&!instant)capSet(s.name,s.lens===S.lens?(LIT.sleep>.5&&s.night||val(s.how)):'Tip: '+val(s.tip),0);
  return true;
 }
 // distance from the pivot to whatever the camera will point at once it has turned
@@ -1865,13 +1880,63 @@ function pick(ndc){
 const ndc=V2(0,0);let pdn=null,hoverDirty=false,mx=0,my=0;
 view.addEventListener('pointerdown',e=>{pdn={x:e.clientX,y:e.clientY,t:performance.now()};});
 view.addEventListener('pointermove',e=>{const r=view.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top;ndc.set(mx/r.width*2-1,-my/r.height*2+1);hoverDirty=e.pointerType==='mouse'&&!e.buttons;});
-view.addEventListener('pointerleave',()=>{hover=null;tip.hidden=true;view.style.cursor='';});
+view.addEventListener('pointerleave',e=>{hover=null;tip.hidden=true;view.style.cursor='';if(e.pointerType==='mouse')ring.visible=false;});
 view.addEventListener('pointerup',e=>{
  if(!pdn)return;const far=Math.hypot(e.clientX-pdn.x,e.clientY-pdn.y)>6||performance.now()-pdn.t>600;pdn=null;if(far)return;
- const r=view.getBoundingClientRect(),h=pick(V2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1));
- if(!h)return;if(h.part)selectPart(h.part);else aimAt(h.point,false,h.subject,h.holder); // the exact spot clicked, also on a subject
+ const r=view.getBoundingClientRect(),q=V2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
+ if(moveMode){const p=groundAt(q);if(p)moveTripod(spotAt(p));return;}
+ const h=pick(q);if(!h)return;if(h.part)selectPart(h.part);else aimAt(h.point,false,h.subject,h.holder); // the exact spot clicked, also on a subject
 });
-function doHover(){const h=pick(ndc);hover=h&&h.part||null;const txt=hover?partVal(P[hover],'name'):h&&h.subject?'Aim at the '+SUBJ[h.subject].name.toLowerCase():null;tip.hidden=!txt;if(txt){tip.textContent=txt;tip.style.left=mx+'px';tip.style.top=my+'px';}view.style.cursor=txt?'pointer':'';}
+function showTip(txt,cursor){tip.hidden=!txt;if(txt){tip.textContent=txt;tip.style.left=mx+'px';tip.style.top=my+'px';}view.style.cursor=cursor;}
+function doHover(){
+ if(moveMode){const p=groundAt(ndc),s=p&&spotAt(p);if(s)showRing(s);else ring.visible=false;
+  showTip(s&&(s.why||(s.home?'Bring the tripod home':'Set the tripod down here')),!s?'':s.why?'not-allowed':'pointer');return;}
+ const h=pick(ndc);hover=h&&h.part||null;const txt=hover?partVal(P[hover],'name'):h&&h.subject?'Aim at the '+SUBJ[h.subject].name.toLowerCase():null;showTip(txt,txt?'pointer':'');}
+
+/* ---------- moving the tripod ---------- */
+// In move mode a click on the world sets the tripod down there instead of aiming. A ring shows where its feet would
+// stand: green where it may stand, red where it may not (see spotBlock). The sand circle in the middle is its home.
+let moveMode=false,relocating=false;
+const ring=new T.Mesh(new T.RingGeometry(.9,1,48),new T.MeshBasicMaterial({color:0x34c759,transparent:true,opacity:.9,depthWrite:false}));
+ring.rotation.x=-Math.PI/2;ring.layers.set(1);ring.renderOrder=5;ring.visible=false;scene.add(ring); // layer 1: never in the photo
+function setMoveMode(v){if(v&&(busy||swapping||relocating))return;moveMode=v;$('#tMove').setAttribute('aria-pressed',String(v));ring.visible=false;tip.hidden=true;view.style.cursor='';
+ toLive();if(v)capSet('Move the tripod','Click open grass or sand to set it down there. The sand circle in the middle is its home.',0);}
+// the point of the world under the pointer, whatever is there
+function groundAt(q){pickRay.setFromCamera(q,cam);const h=pickRay.intersectObject(world,true).find(x=>x.object.visible&&!x.object.isPoints&&!x.object.isLine);return h?h.point:null;}
+// the spot for the tripod at p: home when p is on the sand circle; why: the reason it cannot stand there, or ''
+function spotAt(p){const home=Math.hypot(p.x,p.z)<HOME_R,x=home?0:p.x,z=home?0:p.z;return{x,z,home,why:spotBlock(x,z)};}
+function showRing(s){ring.position.set(s.x,.03,s.z);ring.material.color.setHex(s.why?0xff3b30:0x34c759);ring.visible=true;}
+const spotRay=new T.Raycaster(),_sp=V(),_down=V(0,-1,0),_sph=new T.Sphere();
+// Why the tripod cannot stand with its centre at x,z, as a sentence, or '' when it can. Each foot needs grass or sand
+// under it (flowers may grow round it). Within 1 m, the reach of the legs and the turning lens, nothing may stand higher
+// than 0.3 m: a stream may run under the tripod, but a sheep, a rock or a tree is in the way. Things in the air
+// (userData.air: the balloon, the clouds, smoke) do not count. userData.what names a thing that is not a subject.
+function spotBlock(x,z){
+ if(Math.hypot(x,z)>TR-1.55)return'In the way: the railway.'; // the feet, 0.95 m out, stay clear of the bank (0.45 m inside the track)
+ const near=[];world.traverseVisible(o=>{if(!o.isMesh||o.userData.soft)return;
+  if(!o.isInstancedMesh){const g=o.geometry;if(!g.boundingSphere)g.computeBoundingSphere();_sph.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);if(Math.hypot(_sph.center.x-x,_sph.center.z-z)>_sph.radius+1.05)return;}
+  near.push(o);});
+ const air=o=>{for(;o;o=o.parent)if(o.userData.air)return true;return false;};
+ const first=(px,pz)=>{spotRay.set(_sp.set(px,12,pz),_down);return spotRay.intersectObjects(near,false).find(h=>!air(h.object))||null;};
+ const name=h=>{let n=h.object;while(n&&!n.userData.what&&!n.userData.subject)n=n.parent;return'In the way: '+(!n?'something':n.userData.what||'the '+SUBJ[n.userData.subject].name.toLowerCase())+'.';};
+ for(const f of FEET){const h=first(x+f.x,z+f.z);if(!h)return'In the way: the railway.';if(!h.object.userData.ground)return name(h);}
+ for(const r of[0,.35,.7,1])for(let i=0;i<(r?8:1);i++){const a=i/8*Math.PI*2,h=first(x+Math.cos(a)*r,z+Math.sin(a)*r);if(h&&!h.object.userData.ground&&h.point.y>.3)return name(h);}
+ return'';}
+function placeTripod(x,z){rig.position.set(x,1.62,z);tripod.position.set(x,0,z);S.tx=x;S.tz=z;}
+// Lifts the tripod over to the spot s and sets it down. The camera then turns back to the point it was looking at, or
+// keeps following a moving subject. A close view of the camera comes along; a view of the whole world stays.
+async function moveTripod(s){
+ if(busy||swapping||relocating)return;
+ if(s.why){showRing(s);capSet('Not here',s.why+' Pick open grass or sand.',0);return;}
+ const m=track?null:measure(),p0=rig.position.clone(),d=V(s.x-p0.x,0,s.z-p0.z),carry=cam.position.distanceTo(p0)<6&&controls.target.distanceTo(p0)<3,id=++flyId;let last=0;
+ setMoveMode(false);relocating=true;
+ await tween(RM?0:.9,e=>{const k=ease(e),hop=.25*Math.sin(Math.PI*e);rig.position.set(p0.x+d.x*k,1.62+hop,p0.z+d.z*k);tripod.position.set(rig.position.x,hop,rig.position.z);
+  if(carry&&id===flyId){const dv=d.clone().multiplyScalar(k-last);controls.target.add(dv);cam.position.add(dv);}last=k;});
+ placeTripod(s.x,s.z);relocating=false;
+ const t=s.home?'Back home':'Tripod moved';
+ if(track)capSet(t,'The camera keeps following the '+SUBJ[track].name.toLowerCase()+'.',0);
+ else if(!(m&&m.point)){pendingAF=S.af;capSet(t,'Aim the camera from here.',0);}
+ else if(aimAt(m.point))capSet(t,'The camera turns back to what it was looking at.',0);} // else aimAt says why it cannot
 
 /* ---------- the display: drag to aim, tap to focus ---------- */
 let dd=null;
@@ -2021,7 +2086,7 @@ const steps=()=>{const ml=ML(),es=ml&&S.esh,lv=ml||S.mode==='lv';return[
 ];};
 function pressBtn(){tween(.08,e=>{btn.position.y=.035-.012*e;}).then(()=>tween(.15,e=>{btn.position.y=.023+.012*e;}));}
 async function shoot(){
- if(busy||swapping)return;toLive();busy=true;
+ if(busy||swapping||relocating)return;if(moveMode)setMoveMode(false);toLive();busy=true;
  const sb=$('#shutter');sb.disabled=true;sb.textContent='Working…';
  const k=S.slow&&!RM?1:.14,ml=ML(),es=ml&&S.esh,lv=ml||S.mode==='lv',ST=steps();
  const cap=(i,t)=>capSet((i+1)+' of 10 · '+ST[i][0],t||ST[i][1],(i+1)/10);
@@ -2120,6 +2185,7 @@ document.querySelectorAll('[data-body]').forEach(b=>b.addEventListener('click',(
 document.querySelectorAll('[data-esh]').forEach(b=>b.addEventListener('click',()=>setEsh(b.dataset.esh==='1')));
 $('#tCut').onclick=()=>setCut(!S.cut);
 $('#tRays').onclick=()=>setRays(!S.rays);
+$('#tMove').onclick=()=>setMoveMode(!moveMode);
 $('#vWorld').onclick=()=>fly(V(0,1.2,-.5),V(-15,13,15));
 $('#vCam').onclick=()=>viewFrom([0,.05,-.3],[-2.7,1,1.3]);
 $('#shutter').onclick=()=>shoot();
@@ -2140,7 +2206,7 @@ addEventListener('keydown',e=>{
  if(/^Key[WASD]$/.test(e.code)&&!typing&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();walkKeys.add(e.code);flyId++;return;}
  if(tg==='input'||tg==='textarea'||tg==='select')return;
  if(e.key===' '&&tg!=='button'){e.preventDefault();shoot();}
- else if(e.key==='Escape')selectPart(null);
+ else if(e.key==='Escape'){if(moveMode)setMoveMode(false);else selectPart(null);}
  else if(e.key.startsWith('Arrow')&&tg!=='button'&&!swapping){e.preventDefault();track=null;const k=e.key.slice(5);if(k==='Left')S.yaw+=.04;if(k==='Right')S.yaw-=.04;if(k==='Up')S.pitch=clamp(S.pitch+.03,-.6,.7);if(k==='Down')S.pitch=clamp(S.pitch-.03,-.6,.7);pendingAF=S.af;toLive();}
 });
 
@@ -2262,9 +2328,10 @@ function boot(data){
   // saved before lenses could change: the f-stop list was shorter, and only the zoom existed
   if(!(s.v>=2)){const n=[2.8,3.5,4,5.6,8,11,16,22][s.ap];s.ap=n?AP.indexOf(n):6;s.lens='zoom';}
   if(!(s.v>=4))s.sh=(+s.sh||0)+5; // five longer shutter times (2 s to 30 s) came in front of the list
-  if(!BODY[s.body])s.body='d';s.esh=!!s.esh;if(!LENS[s.lens])s.lens='zoom';if(!WB[s.wb])s.wb='auto';if(!(s.tod>=0&&s.tod<24))s.tod=12;s.v=4;
+  if(!BODY[s.body])s.body='d';s.esh=!!s.esh;if(!LENS[s.lens])s.lens='zoom';if(!WB[s.wb])s.wb='auto';if(!(s.tod>=0&&s.tod<24))s.tod=12;if(!Number.isFinite(s.tx)||!Number.isFinite(s.tz))s.tx=s.tz=0;s.v=4;
   Object.assign(S,s);
  }
+ if(S.tx||S.tz){scene.updateMatrixWorld();if(spotBlock(S.tx,S.tz))S.tx=S.tz=0;placeTripod(S.tx,S.tz);} // a spot saved before the world changed may be taken now
  clampSettings();attachBody(S.body);attachLens(S.lens);zext=LS().ext();renderParts();renderLensUI();updateLight();updateEnv(performance.now());renderLightUI();
  if(Array.isArray(data.photos))photos=data.photos.filter(p=>p&&typeof p.url==='string'&&p.url.startsWith('data:image/')&&p.meta&&p.hist);
  shotNo=1+photos.reduce((m,p)=>Math.max(m,parseInt(String(p.name).slice(4),10)||0),0);
