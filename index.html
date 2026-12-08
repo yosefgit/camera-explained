@@ -56,6 +56,21 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .chips button{flex:none;min-height:40px;padding:0 12px;font-size:14px}
 .chips.wrap{flex-wrap:wrap;overflow:visible}
 .chips small{font-weight:500;opacity:.65;margin-left:5px}
+.lensrow{display:grid;grid-template-columns:repeat(4,1fr)}
+.lensrow button{--t:var(--chip);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:1px;min-height:0;padding:7px 4px 8px;border-radius:12px}
+.lensrow button[aria-pressed=true]{--t:var(--ink)}
+.lensrow small{margin:0}
+/* lens and camera icons: rubber at full ink, the body a little lighter, the white telephoto barrel lightest; --t is the
+   colour behind the icon */
+.lensrow .lic{display:block;margin-bottom:5px}
+.seg button{--t:var(--panel)}
+.seg button[aria-pressed=true]{--t:var(--ink)}
+.seg .lic{display:inline-block;vertical-align:middle;margin:-3px 7px 0 -4px}
+.lic .w{fill:color-mix(in srgb,currentColor 22%,var(--t))}
+.lic .b{fill:color-mix(in srgb,currentColor 62%,var(--t))}
+.lic .m{fill:color-mix(in srgb,currentColor 38%,var(--t))}
+.lic .g{fill:#c9a24a}
+.lic .r{fill:currentColor}
 .lensd{margin:8px 0 0;color:var(--mut);font-size:14px}
 .aimg+.aimg{margin-top:6px}
 .aimh{margin:0 0 3px 2px;color:var(--mut);font-size:13px;font-weight:600}
@@ -71,6 +86,9 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .legend{position:absolute;right:16px;bottom:16px;display:flex;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:14px;color:var(--mut);pointer-events:none}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:6px}
 .tip{position:absolute;z-index:3;pointer-events:none;background:var(--ink);color:var(--bg);font:600 14px/1 Barlow,sans-serif;padding:7px 10px;border-radius:6px;white-space:nowrap;transform:translate(14px,-140%)}
+.btip{position:fixed;z-index:30;max-width:min(280px,calc(100vw - 8px));pointer-events:none;background:var(--ink);color:var(--bg);font:500 14px/1.35 Barlow,sans-serif;padding:7px 10px;border-radius:6px;box-shadow:0 0 0 1px var(--line),0 2px 8px rgb(0 0 0/.18);animation:btipIn .1s ease-out} /* the ring keeps its edge on the dark night stage */
+.lb:not([hidden])~.btip{background:#f2f2ef;color:#121314} /* light on the dark photo viewer */
+@keyframes btipIn{from{opacity:0;transform:translateY(3px)}}
 .panel{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:16px 18px 28px;display:flex;flex-direction:column;gap:14px}
 .panel>*{flex-shrink:0} /* each box keeps its full height and the panel scrolls, so a long text never runs under the next box */
 .phead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -152,7 +170,7 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
  .lbin img{max-height:60svh}
 }
 @media (max-width:600px){.ttl p{display:none}.tools{justify-content:flex-start}.readout{font-size:16px;padding:8px 10px}.meter{flex-basis:72px}}
-@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}.btip{animation:none}}
 </style>
 </head>
 <body>
@@ -188,7 +206,7 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
  </div>
  <div class="cap" aria-live="polite"><b id="capT">Ready</b><span id="capD">Drag the picture to aim. Tap it to focus there.</span><div class="bar"><i id="capBar"></i></div></div>
  <div class="shoot"><button class="pri" id="shutter" type="button">Take photo</button><button id="afBtn" type="button">Focus</button><label class="chk"><input type="checkbox" id="slow" checked> Slow motion</label></div>
- <div class="sec"><h3>Lens</h3><div class="chips wrap" id="lenses" role="group" aria-label="Lens"></div><p class="lensd" id="lensD"></p></div>
+ <div class="sec"><h3>Lens</h3><div class="chips wrap lensrow" id="lenses" role="group" aria-label="Lens"></div><p class="lensd" id="lensD"></p></div>
  <div class="sec"><h3>Aim at</h3><div id="aim"></div></div>
  <div class="sec"><h3>Light</h3><div id="lctl"></div><div class="chips wrap" id="tods" role="group" aria-label="Time of day"></div><p class="lensd" id="lightD"></p></div>
  <div class="sec"><h3>Exposure</h3><div class="ev"><strong id="evT">+0.0 EV</strong><span id="evD"></span><button id="fix" type="button">Balance</button></div><div id="ctls"></div>
@@ -673,28 +691,50 @@ const SUBJ={
  propeller:{name:'Propeller',p:V(),lens:'zoom',tip:'Use the all-round zoom at about 50 mm. Then the whole propeller fits in the frame.',how:propHow},
  bee:{name:'Bumblebee',p:V(),lens:'macro',tip:'It is about 2 cm long. The macro lens can make it fill much of the frame.',how:'It visits three thistles and stays on each for about two seconds. Wait until it lands, then shoot. Its wings beat about 200 times a second, so they blur at almost any shutter time.',night:'It sleeps on the thistle, holding on with its legs. It waits for the morning sun to warm it.'},
  web:{name:'Spider web',p:V(),lens:'macro',tip:'The macro lens shows each thread and each drop of dew.',how:'Dew forms at night and dries by mid-morning. At sunrise the low sun is behind the web, and the drops shine. The web is turned a little, so close the aperture to f/16 or more to get more of it sharp.',night:'Dew is forming on the threads. Come back at sunrise, when the low sun shines through the drops.'},
+ mushrooms:{name:'Mushrooms',p:V(),lens:'macro',tip:'They are only 2 to 3 cm tall. The macro lens makes them fill the frame.',how:'They grow on top of a fallen log. This close, the sharp zone is only a few millimetres deep. Focus on the front cap, and close the aperture to f/11 or more to get the whole group sharp.',night:'At night they glow a soft green, like some real mushrooms in the forest. The glow is faint, so open the aperture wide and use a high ISO: at f/2.8 and ISO 6400, about 1/2 s is enough.'},
  boat:{name:'Sailboat',p:V(),lens:'tele',moving:true,tip:()=>'It sails '+away(SUBJ.boat.p)+' away, out on the sea. The telephoto lens brings it close.',how:'The camera follows it and keeps it in focus (continuous AF). Every 30 s the steam train crosses the sea behind it.'},
- owl:{name:'Owl',p:V(),lens:'tele',tip:()=>'It lives in the hollow of the old tree, '+away(SUBJ.owl.p)+' away. Use the telephoto lens.',how:'It sleeps inside the hole by day, and only its face shows. Come back at night: then it sits at the edge of the hole.',night:'It is awake. It turns its head in quick moves, then holds still. Use the widest aperture and a high ISO, such as 6400: then about 1 s is enough. Take the photo while it holds still.'},
+ owl:{name:'Barn owl',p:V(),lens:'tele',tip:()=>'It lives in the hollow of the old tree, '+away(SUBJ.owl.p)+' away. Use the telephoto lens.',how:'By day it rests inside the hole, and only its face shows. Come back at night: then it sits at the edge of the hole.',night:'It is awake. It turns its head in quick moves, then holds still. Use the widest aperture and a high ISO, such as 6400: then about 1 s is enough. Take the photo while it holds still.'},
  plane:{name:'Plane',p:V(),lens:'tele',moving:true,tip:()=>'It flies low over the sea, '+away(planeNear())+' away at its closest. Only the telephoto lens makes it big enough.',how:planeHow},
  // sky: up only at night; p follows the moon
  moon:{name:'Moon',p:V(),sky:true,lens:'tele',tip:'Use the telephoto lens at 400 mm to make it big.',how:'It is lit by the sun, so it needs about the same exposure as a sunny day: try f/8, 1/250 s, ISO 100. With night settings it turns into a white disc.'}
 };
 // night lights: materials that glow after sunset, with their day and night emissive colours
 const LAMPS=[],lamp=(m,day,night,k)=>{m.emissiveIntensity=1;LAMPS.push({m,day:new T.Color(day),night:new T.Color(night),k});return m;};
-// one geometry from [geometry, matrix] pairs: each copy is made non-indexed and moved by its matrix
+// one geometry from [geometry, matrix] pairs: each copy is made non-indexed and moved by its matrix. Vertex colours are
+// kept when any part has them; a part without them counts as white.
 function joinGeo(parts){
- const at={position:[],normal:[],uv:[]},cat=a=>{const r=new Float32Array(a.reduce((s,x)=>s+x.length,0));let i=0;for(const x of a){r.set(x,i);i+=x.length;}return r;};
- for(const[g0,mx]of parts){const geo=(g0.index?g0.toNonIndexed():g0.clone()).applyMatrix4(mx),n=geo.attributes.position.count;
-  at.position.push(geo.attributes.position.array);at.normal.push(geo.attributes.normal.array);at.uv.push(geo.attributes.uv?geo.attributes.uv.array:new Float32Array(n*2));}
+ const col=parts.some(([g0])=>g0.attributes.color),at={position:[],normal:[],uv:[]};if(col)at.color=[];
+ const cat=a=>{const r=new Float32Array(a.reduce((s,x)=>s+x.length,0));let i=0;for(const x of a){r.set(x,i);i+=x.length;}return r;};
+ for(const[g0,mx]of parts){const geo=(g0.index?g0.toNonIndexed():g0.clone()).applyMatrix4(mx),a=geo.attributes,n=a.position.count;
+  at.position.push(a.position.array);at.normal.push(a.normal.array);at.uv.push(a.uv?a.uv.array:new Float32Array(n*2));
+  if(col)at.color.push(a.color?a.color.array:new Float32Array(n*3).fill(1));}
  const geo=new T.BufferGeometry();for(const[k,a]of Object.entries(at))geo.setAttribute(k,new T.BufferAttribute(cat(a),k==='uv'?2:3));
  return geo;}
+// a number in [0,1) that depends only on its inputs
+const hash3=(x,y,z)=>{const s=Math.sin(x*127.1+y*311.7+z*74.7)*43758.5453;return s-Math.floor(s);};
+// Gives each face of a geometry one shade, as white-to-grey vertex colours that the material colour is multiplied by:
+// darker low down (grad: how much, over the height lo..hi) and a little lighter or darker at random (jit), so flat
+// faces read as leaves or bark. Returns the geometry, made non-indexed.
+function shadeFaces(g,seed,grad=.3,jit=.16,lo=-1,hi=1){
+ if(g.index)g=g.toNonIndexed();const p=g.attributes.position,c=new Float32Array(p.count*3);
+ for(let i=0;i<p.count;i+=3){const y=(p.getY(i)+p.getY(i+1)+p.getY(i+2))/3,u=clamp((y-lo)/(hi-lo),0,1),k=clamp(1-grad*(1-u)+jit*(hash3(i,seed,3)-.5),0,1);
+  for(let q=0;q<3;q++)c.set([k,k,k],(i+q)*3);}
+ g.setAttribute('color',new T.BufferAttribute(c,3));return g;}
+// A clump of leaves, radius about r: a subdivided icosahedron pushed in and out by bumps that depend only on the
+// position, so the faces still meet where they share a corner. seed changes the bumps.
+function clumpGeo(r,seed,detail=1,bump=.22){
+ const g=new T.IcosahedronGeometry(1,detail),p=g.attributes.position,v=V();
+ for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);
+  const k=1+bump*(.6*Math.sin(v.x*3.1+seed)*Math.sin(v.y*2.7+seed*1.7)*Math.sin(v.z*3.3+seed*2.3)+hash3(Math.round(v.x*999),Math.round(v.y*999),Math.round(v.z*999)+seed)-.5);
+  p.setXYZ(i,v.x*k*r,v.y*k*r,v.z*k*r);}
+ g.computeVertexNormals();return shadeFaces(g,seed,.35,.18,-r,r);}
 // Draws the plain meshes directly under a group in one call per look, with their shapes baked into the group's frame.
 // Meshes with a texture, a glow, transparency, their own pick rule, their own subject or children keep their own draw call.
 function mergeStatic(g){
  const by=new Map();
  for(const o of g.children){const m=o.material;o.updateMatrix();
   if(!o.isMesh||o.isInstancedMesh||o.children.length||o.raycast!==T.Mesh.prototype.raycast||o.userData.subject||!m.isMeshStandardMaterial||m.map||m.emissiveMap||m.transparent||o.matrix.determinant()<0||LAMPS.some(l=>l.m===m))continue;
-  const k=[m.color.getHex(),m.roughness,m.metalness,m.flatShading,m.envMapIntensity,m.side,o.castShadow,o.receiveShadow].join();
+  const k=[m.color.getHex(),m.roughness,m.metalness,m.flatShading,m.envMapIntensity,m.side,m.vertexColors,o.castShadow,o.receiveShadow].join();
   if(!by.has(k))by.set(k,[]);by.get(k).push(o);}
  for(const list of by.values()){if(list.length<2)continue;
   const m=new T.Mesh(joinGeo(list.map(o=>[o.geometry,o.matrix])),list[0].material);list.forEach(o=>g.remove(o));
@@ -772,28 +812,65 @@ const sails=(()=>{const g=grp('windmill',polar(0,7));
  wadd(hub,new T.CylinderGeometry(.09,.09,.24,12),wm(0x3b3b3b),[0,0,0],[Math.PI/2,0,0]);
  for(let i=0;i<4;i++){const b=new T.Group();b.rotation.z=i*Math.PI/2;hub.add(b);wadd(b,new T.BoxGeometry(.06,1.55,.05),wm(0x7a5a3c),[0,.8,.1]);wadd(b,new T.BoxGeometry(.34,1.2,.02),wm(0xf7f3ea),[.2,.92,.1]);}
  return hub;})();
-// sheep: woolly bodies, dark faces; each lowers its head to graze now and then (sheepAnim)
-const flock=[];
-function sheep(p,ry,ph){const g=grp(null,p);g.rotation.y=ry;g.userData.what='a sheep';const wool=wm(0xf6f4ee),dk=wm(0x2b2a2a),face=wm(0x3a3533);
- [[0,.44,0,.27],[.17,.46,.05,.22],[-.17,.45,-.04,.23],[.05,.56,.08,.19],[-.08,.57,-.08,.18],[.02,.41,.17,.2],[0,.42,-.17,.2],[-.3,.47,0,.13]].forEach(([x,y,z,r])=>wadd(g,new T.IcosahedronGeometry(r,1),wool,[x,y,z]));
- [[.15,.1],[-.15,.1],[.15,-.1],[-.15,-.1]].forEach(([x,z])=>{wadd(g,new T.CylinderGeometry(.028,.025,.28,6),dk,[x,.16,z]);wadd(g,new T.CylinderGeometry(.032,.034,.04,6),wm(0x141414),[x,.02,z]);}); // legs and hooves
- const nk=new T.Group();nk.position.set(.3,.52,0);g.add(nk); // the head turns down from the neck
- wadd(nk,new T.SphereGeometry(1,10,8),face,[.12,-.02,0],[0,0,-.5],[.13,.075,.07]);
- wadd(nk,new T.IcosahedronGeometry(.075,1),wool,[.04,.045,0]); // wool on top of the head
- [-1,1].forEach(z=>{wadd(nk,new T.SphereGeometry(1,8,6),face,[.06,.025,z*.085],[z*.5,0,0],[.045,.012,.026]); // ears
-  add(nk,new T.SphereGeometry(.014,8,6),wm(0xf2efe6),[.13,.03,z*.06]);add(nk,new T.SphereGeometry(.008,6,4),dk,[.135,.03,z*.071]);});
- mergeStatic(g);mergeStatic(nk);flock.push({nk,ph});}
-sheep(V(-1.9,0,-5.3),.6,0);sheep(V(1.7,0,-5.9),2.5,4.3);sheep(V(2.6,0,-4.6),-.4,8.1);
+// sheep: woolly bodies, dark faces. They graze in the open field west of the windmill. Each one ambles round three
+// spots near its home: it turns, walks, looks about, then grazes with one small step forward. At night it lies down
+// at home (sheepAnim). The legs, ears and tail have their own pivots, so they are kept out of the merged body.
+const flock=[],SHEEP_M={wool:wm(0xf6f4ee),dk:wm(0x2b2a2a),face:wm(0x3a3533),eye:wm(0xf2efe6),leg:wm(0x2b2a2a,{vertexColors:true})};
+// a leg hangs from its hip: the shin, and a darker hoof at the bottom (vertex colour .45 of the leg colour)
+const SHEEP_LEG=(()=>{const hoof=new T.CylinderGeometry(.032,.034,.04,6);hoof.setAttribute('color',new T.BufferAttribute(new Float32Array(hoof.attributes.position.count*3).fill(.45),3));
+ return joinGeo([[new T.CylinderGeometry(.028,.025,.28,6),new T.Matrix4().makeTranslation(0,-.14,0)],[hoof,new T.Matrix4().makeTranslation(0,-.28,0)]]);})();
+// The round is a fixed timeline built once, so the pose is a pure function of time. pts are the three spots, relative
+// to home; graze is how long it grazes at each. Headings are rotation.y values: the sheep faces +x at 0.
+const SHEEP_WALK=.2,SHEEP_STRIDE=.32;
+function sheepPath(pts,graze){const P=pts.map(([x,z])=>V(x,0,z)),n=P.length,head=(a,b)=>Math.atan2(a.z-b.z,b.x-a.x);
+ const Q=P.map((p,i)=>p.clone().addScaledVector(p.clone().sub(P[(i+n-1)%n]).normalize(),.1)); // where the grazing step ends
+ const H=P.map((p,i)=>head(Q[(i+n-1)%n],p)),segs=[];let t=0,s=0,h=H[n-1];
+ const push=(k,dur,a,b,h0,h1,ds)=>{segs.push({k,t0:t,t1:t+dur,a,b,h0,h1,s0:s,ds});t+=dur;s+=ds;};
+ P.forEach((p,i)=>{const a=Q[(i+n-1)%n],dh=Math.atan2(Math.sin(H[i]-h),Math.cos(H[i]-h));
+  push(0,.5+Math.abs(dh)*.6,a,a,h,h+dh,Math.abs(dh)*.15); // turn on the spot
+  push(1,a.distanceTo(p)/SHEEP_WALK,a,p,H[i],H[i],a.distanceTo(p)); // walk
+  push(2,1.6,p,p,H[i],H[i],0); // look about
+  push(3,graze[i],p,Q[i],H[i],H[i],.1); // graze
+  h=H[i];});
+ return{segs,T:t,roam:Math.max(...P.concat(Q).map(p=>p.length()))};}
+function sheep(p,ry,ph,pts,graze){const g=grp(null,p);g.userData.what='a sheep';const M=SHEEP_M;
+ const bd=new T.Group();bd.rotation.y=ry;g.add(bd);
+ [[0,.44,0,.27],[.17,.46,.05,.22],[-.17,.45,-.04,.23],[.05,.56,.08,.19],[-.08,.57,-.08,.18],[.02,.41,.17,.2],[0,.42,-.17,.2],[-.3,.47,0,.13]].forEach(([x,y,z,r])=>wadd(bd,new T.IcosahedronGeometry(r,1),M.wool,[x,y,z]));
+ const nk=new T.Group();nk.position.set(.3,.52,0);bd.add(nk); // the head turns down from the neck
+ wadd(nk,new T.SphereGeometry(1,10,8),M.face,[.12,-.02,0],[0,0,-.5],[.13,.075,.07]);
+ wadd(nk,new T.IcosahedronGeometry(.075,1),M.wool,[.04,.045,0]); // wool on top of the head
+ [-1,1].forEach(z=>{add(nk,new T.SphereGeometry(.014,8,6),M.eye,[.13,.03,z*.06]);add(nk,new T.SphereGeometry(.008,6,4),M.dk,[.135,.03,z*.071]);});
+ mergeStatic(bd);mergeStatic(nk);
+ const ears=[-1,1].map(z=>{const e=new T.Group();e.position.set(.06,.025,z*.06);nk.add(e);wadd(e,new T.SphereGeometry(1,8,6),M.face,[0,0,z*.025],[z*.5,0,0],[.045,.012,.026]);e.userData.side=z;return e;});
+ const legs=[[.15,.1],[-.15,.1],[.15,-.1],[-.15,-.1]].map(([x,z])=>wadd(bd,SHEEP_LEG,M.leg,[x,.3,z]));
+ const tail=new T.Group();tail.position.set(-.4,.5,0);bd.add(tail);wadd(tail,new T.IcosahedronGeometry(.06,1),M.wool,[-.03,-.05,0]);
+ const path=sheepPath(pts,graze);flock.push({bd,nk,ears,legs,tail,ph,ry,path,home:p,roam:path.roam+.45});}
+sheep(V(-1.75,0,-5.4),2.2,0,[[0,0],[.45,-.35],[.4,.35]],[7,9,6.5]);
+sheep(V(-3.35,0,-6.05),.9,5,[[0,0],[-.5,-.15],[-.1,-.5]],[8.5,6.5,7.5]);
+sheep(V(-3.2,0,-4.55),-.5,9.5,[[0,0],[-.45,.3],[.1,.5]],[6.5,8,9]);
 // lighthouse; its lamp and beams come on after sunset
 const lhL=new T.PointLight(0xffd27a,0,4,2), beamM=new T.MeshBasicMaterial({color:0xffe6a8,transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide});
 const beacon=(()=>{const g=grp('lighthouse',polar(60,7.3));
  wadd(g,new T.DodecahedronGeometry(1.1,0),wm(0x8d8f93),[0,.05,0],null,[1.35,.55,1.35]);
  for(let i=0;i<5;i++){const r0=.58-.035*i,r1=r0-.035;wadd(g,new T.CylinderGeometry(r1,r0,.6,16),wm(i%2?0xf4f1ea:0xd8382c),[0,.85+.6*i,0]);}
- wadd(g,new T.CylinderGeometry(.55,.55,.08,16),wm(0x2d2f33),[0,3.59,0]);
- wadd(g,new T.CylinderGeometry(.3,.3,.45,12),lamp(new T.MeshStandardMaterial({color:0xfff1b0,roughness:.3}),new T.Color(0xffcf4a).multiplyScalar(.9),0xffd98a,2.2),[0,3.86,0]);
+ // the lantern room: a dark frame and gallery rail, so its outline holds against a pale sky
+ const iron=wm(0x24272b);
+ wadd(g,new T.CylinderGeometry(.55,.55,.08,16),iron,[0,3.59,0]);
+ for(let i=0;i<16;i++){const a=i/16*Math.PI*2;wadd(g,new T.CylinderGeometry(.009,.009,.16,4),iron,[Math.sin(a)*.52,3.71,Math.cos(a)*.52]);}
+ wadd(g,new T.TorusGeometry(.52,.011,4,32),iron,[0,3.79,0],[Math.PI/2,0,0]);
+ wadd(g,new T.CylinderGeometry(.32,.33,.09,16),iron,[0,3.675,0]);
+ for(let i=0;i<8;i++){const a=(i+.5)/8*Math.PI*2;wadd(g,new T.BoxGeometry(.022,.37,.022),iron,[Math.sin(a)*.3,3.9,Math.cos(a)*.3],[0,a,0]);}
+ wadd(g,new T.TorusGeometry(.305,.014,4,24),iron,[0,3.9,0],[Math.PI/2,0,0]);
+ // tinted glass; it glows warm when the lamp is on
+ const glass=add(g,new T.CylinderGeometry(.3,.3,.36,16,1,true),lamp(std(0x5d97a8,{transparent:true,opacity:.42,roughness:.08,metalness:.2,depthWrite:false}),0x000000,0xffc860,.7),[0,3.9,0]);glass.renderOrder=1;
  lhL.position.set(0,3.86,0);g.add(lhL);
+ wadd(g,new T.CylinderGeometry(.45,.45,.035,16),iron,[0,4.09,0]);
  wadd(g,new T.ConeGeometry(.42,.42,16),wm(0xd8382c),[0,4.29,0]);
- const b=new T.Group();b.position.y=3.86;g.add(b);add(b,new T.BoxGeometry(.7,.1,.1),new T.MeshBasicMaterial({color:0xfff6c8}));
+ wadd(g,new T.SphereGeometry(.065,10,8),iron,[0,4.53,0]);wadd(g,new T.CylinderGeometry(.006,.006,.22,4),iron,[0,4.68,0]); // vent ball and lightning rod
+ // the lens turns with the beams: a gold drum with a bullseye panel facing each beam
+ const b=new T.Group();b.position.y=3.86;g.add(b);
+ const lens=lamp(std(0xd7a84a,{roughness:.25,metalness:.5}),0x2a1a00,0xffd98a,2.2);
+ add(b,new T.CylinderGeometry(.13,.13,.3,10),lens);[1,-1].forEach(sx=>add(b,new T.CylinderGeometry(.085,.085,.03,14),lens,[sx*.14,0,0],[0,0,Math.PI/2]));
  // two beams of light, bright at the lamp and fading out (additive, so black adds nothing)
  const c=document.createElement('canvas');c.width=1;c.height=64;const x=c.getContext('2d'),gr=x.createLinearGradient(0,0,0,64);gr.addColorStop(0,'#fff');gr.addColorStop(.3,'#6a6a6a');gr.addColorStop(1,'#000');x.fillStyle=gr;x.fillRect(0,0,1,64);
  beamM.map=new T.CanvasTexture(c);
@@ -955,12 +1032,12 @@ const balloon=(()=>{const g=grp('balloon',polar(240,7.4,5.2));g.userData.air=tru
 // a tall tree near the far edge, with a toucan on a bare branch (subject for the telephoto lens)
 const tou={};let touTree=null;
 {const g=grp(null,polar(155,8.1));g.lookAt(0,0,0);touTree=g;g.userData.what='the toucan\'s tree'; // local +z faces the centre, so the branch (local x) is seen side-on
- const bark=wm(0x5d4330),lf=[wm(0x2f7a43),wm(0x3f8f3a)];
+ const bark=wm(0x5d4330),lf=[wm(0x2f7a43,{vertexColors:true}),wm(0x3f8f3a,{vertexColors:true})];
  wadd(g,new T.CylinderGeometry(.15,.24,1.9,7),bark,[0,.95,0]);
  wadd(g,new T.CylinderGeometry(.1,.15,1.3,7),bark,[-.06,2.5,0],[0,0,.09]);
- [[0,3.45,0,1.05],[.75,3.15,.1,.72],[-.75,3.25,-.1,.78],[.2,3.8,-.3,.7],[-.3,3.05,.45,.6]].forEach(([x,y,z,r],i)=>wadd(g,new T.IcosahedronGeometry(r,0),lf[i%2],[x,y,z],null,[1,.62,1]));
+ [[0,3.45,0,1.05],[.75,3.15,.1,.72],[-.75,3.25,-.1,.78],[.2,3.8,-.3,.7],[-.3,3.05,.45,.6]].forEach(([x,y,z,r],i)=>wadd(g,clumpGeo(r,50+i,r>.7?2:1),lf[i%2],[x,y,z],null,[1,.62,1]));
  wadd(g,new T.CylinderGeometry(.035,.06,1.25,6),bark,[.6,2.3,0],[0,0,-1.32]);
- wadd(g,new T.IcosahedronGeometry(.2,0),lf[1],[1.25,2.5,0],null,[1,.7,1]);
+ wadd(g,clumpGeo(.2,56),lf[1],[1.25,2.5,0],null,[1,.7,1]);
  // a toco toucan. The bird faces +z in its own frame, origin at its feet.
  const b=new T.Group();b.userData.subject='toucan';b.scale.setScalar(.55);g.add(b);tou.b=b; // about 23 cm long: fits a 400 mm frame at this distance
  const blk=wm(0x17181b),wing=wm(0x222327),red=wm(0xd62e22),wht=wm(0xfbf6e6),org=std(0xff8a1e,{roughness:.35}),bk=std(0x0f0f10,{roughness:.35}),leg=wm(0x6a7a8a);
@@ -1056,7 +1133,7 @@ SUBJ.butterfly.p.copy(coneF.localToWorld(V(0,1.042,0))); // just inside the cone
 SUBJ.ladybird.p.copy(ladyLeaf.localToWorld(V(0,.002,.026)));
 
 // trees, rocks and wild flowers, placed by a fixed seed so the world is the same on every visit.
-// Each kind is one instanced mesh, so sixty trees cost three draw calls.
+// Each kind of tree is two instanced meshes, its wood and its leaves, so the sixty-four trees cost ten draw calls.
 {let seed=11;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
  // no tree in front of a subject or just behind it, seen from the centre: [compass°, distance].
  // [40,12.1] and [85,12.1] keep the view over the sea clear, for the train on the crossing and the sailboat.
@@ -1065,17 +1142,37 @@ SUBJ.ladybird.p.copy(ladyLeaf.localToWorld(V(0,.002,.026)));
  // trees stop 1.7 m short of the edge, so the rim stays clear
  const free=(p,a,r,k)=>!keep.some(([d,sr])=>r<sr+1.5&&ang(a,d)<k)&&!sea(a,r)&&!nearStream(p,1.1)&&p.distanceTo(HILL)>2.4&&p.distanceTo(pondC)>2.2&&p.distanceTo(OAK)>2.4;
  const trees=[];
- for(let i=0;i<600&&trees.length<64;i++){const a=rnd()*360,r=3.2+rnd()*8.1,p=polar(a,r);if(free(p,a,r,17))trees.push({p,s:.75+rnd()*.55,ry:rnd()*6,pine:rnd()<.5});}
+ for(let i=0;i<600&&trees.length<64;i++){const a=rnd()*360,r=3.2+rnd()*8.1,p=polar(a,r);if(free(p,a,r,17))trees.push({p,s:.75+rnd()*.55,ry:rnd()*6,k:rnd()});}
  const inst=(geo,mat,n)=>{const m=new T.InstancedMesh(geo,mat,n);m.castShadow=m.receiveShadow=true;m.frustumCulled=false;world.add(m);return m;}; // instances spread over the world: no culling by the base shape
- const pines=trees.filter(t=>t.pine).length,M=new T.Matrix4(),Lm=new T.Matrix4(),q=new T.Quaternion(),one=new T.Quaternion(),sv=V();
- const tr=inst(new T.CylinderGeometry(.08,.1,.55,6),wm(0x6b4a33),trees.length),co=inst(new T.ConeGeometry(1,1,7),wm(0x2f7a43),pines*3),ic=inst(new T.IcosahedronGeometry(1,0),wm(0x5fae46),(trees.length-pines)*2);
- tr.userData.what=co.userData.what=ic.userData.what='a tree';
- // one part of a tree: at x,y,z in the tree's own frame, scaled sx,sy,sz
- const put=(im,k,t,x,y,z,sx,sy,sz)=>{M.compose(t.p,q.setFromAxisAngle(Y,t.ry),sv.setScalar(t.s));Lm.compose(V(x,y,z),one,V(sx,sy,sz));im.setMatrixAt(k,M.multiply(Lm));};
- let nc=0,ni=0;
- trees.forEach((t,i)=>{put(tr,i,t,0,.27,0,1,1,1);
-  if(t.pine)[[.55,.9,.8],[.42,.75,1.25],[.28,.6,1.65]].forEach(([rr,h,y])=>put(co,nc++,t,0,y,0,rr,h,rr));
-  else{put(ic,ni++,t,0,1.05,0,.6,.6,.6);put(ic,ni++,t,.3,1.4,.1,.4,.4,.4);}});
+ const M=new T.Matrix4(),q=new T.Quaternion(),sv=V(),tc=new T.Color();
+ // The five kinds, built once in the tree's own frame (base at the origin, about 2 m tall): k, the tree's own draw,
+ // picks one. Each is a list of [geometry, matrix] pairs for its wood and for its leaves.
+ const mt=(x,y,z,sy=1)=>new T.Matrix4().compose(V(x,y,z),new T.Quaternion(),V(1,sy,1));
+ const limb=(a,b,r0,r1,n=5,hs=1)=>{const A=V(...a),B=V(...b),l=A.distanceTo(B),g=new T.CylinderGeometry(r1,r0,l,n,hs);g.translate(0,l/2,0);
+  return[g,new T.Matrix4().compose(A,new T.Quaternion().setFromUnitVectors(Y,B.clone().sub(A).normalize()),V(1,1,1))];};
+ const clumps=(list,sy,seed)=>list.map(([x,y,z,r],i)=>[clumpGeo(r,seed+i,r>.25?2:1),mt(x,y,z,sy)]); // big clumps get a finer, leafier surface
+ // a fir tier: a cone whose lower edge hangs down unevenly, like drooping boughs
+ const tier=(r,h,y,seed)=>{const g=new T.ConeGeometry(r,h,9,2).toNonIndexed(),p=g.attributes.position;
+  for(let i=0;i<p.count;i++)if(p.getY(i)<-h/2+1e-4){const x=p.getX(i),z=p.getZ(i),j=hash3(Math.round(x*999),Math.round(z*999),seed);p.setXYZ(i,x*(1+.2*(j-.5)),-h/2-.12*j*h,z*(1+.2*(j-.5)));}
+  g.computeVertexNormals();return[shadeFaces(g,seed,.45,.14,-h/2,h/2),mt(0,y,0)];};
+ // white birch bark with black marks: most faces light, a few dark
+ const birchBark=g=>{g=shadeFaces(g,5,0,.1);const c=g.attributes.color;for(let i=0;i<c.count;i+=3)if(hash3(i,9,1)<.22)for(let j=0;j<3;j++)c.setXYZ(i+j,.13,.12,.12);return g;};
+ const KINDS=[
+  {what:'a fir',upto:.32,bark:0x4f3726,leaf:0x2a6140,wood:[limb([0,0,0],[0,.6,0],.09,.06,6)],
+   leaves:[[.62,.55,.55],[.52,.5,.85],[.42,.46,1.12],[.32,.42,1.38],[.2,.4,1.62]].map(([r,h,y],i)=>tier(r,h,y,i+1))},
+  {what:'a pine',upto:.5,bark:0x9a5a36,leaf:0x335f33,wood:[limb([0,0,0],[0,1.6,0],.08,.045,6),limb([0,1.2,0],[.3,1.5,.1],.03,.015,4),limb([0,1.3,0],[-.28,1.55,-.12],.03,.015,4),limb([0,1,0],[.18,1.2,-.25],.025,.012,4)],
+   leaves:clumps([[0,1.68,0,.36],[.32,1.52,.1,.27],[-.3,1.58,-.12,.28],[.08,1.82,-.18,.22],[.18,1.24,-.3,.16]],.55,10)},
+  {what:'an oak',upto:.7,bark:0x5a4331,leaf:0x4b8b35,wood:[limb([0,0,0],[0,.75,0],.16,.11,7),limb([0,.65,0],[.42,1.15,.18],.075,.04),limb([0,.7,0],[-.4,1.18,-.12],.075,.04),limb([0,.72,0],[.05,1.35,-.35],.07,.035),limb([0,.7,0],[-.12,1.2,.4],.06,.03)],
+   leaves:clumps([[0,1.42,0,.5],[.45,1.25,.18,.4],[-.43,1.28,-.12,.42],[.1,1.66,-.22,.36],[-.16,1.2,.45,.36],[.24,1.15,-.45,.34]],.78,20)},
+  {what:'a birch',upto:.86,bark:0xf0ede4,leaf:0x9bc858,wood:[limb([0,0,0],[.04,1.7,0],.055,.03,6,10),limb([.02,1.1,0],[.25,1.45,.1],.018,.008,4),limb([.03,1.3,0],[-.22,1.6,-.05],.016,.008,4)],
+   leaves:clumps([[0,1.62,0,.27],[.22,1.42,.08,.21],[-.2,1.5,-.06,.22],[.06,1.86,.05,.18],[-.06,1.28,.2,.17]],1.15,30)},
+  {what:'a poplar',upto:1,bark:0x6b5a48,leaf:0x5f9f3c,wood:[limb([0,0,0],[0,.6,0],.08,.05,6)],
+   leaves:clumps([[0,.95,0,.3],[.03,1.38,-.02,.31],[-.02,1.8,.03,.25],[0,2.15,0,.16]],1.45,40)}];
+ KINDS.forEach((K,ki)=>{const ts=trees.filter(t=>t.k<K.upto&&(ki===0||t.k>=KINDS[ki-1].upto));if(!ts.length)return;
+  const wg=joinGeo(K.wood),wood=inst(K.what==='a birch'?birchBark(wg):shadeFaces(wg,ki,.3,.3,0,1.8),wm(K.bark,{vertexColors:true}),ts.length),leaves=inst(joinGeo(K.leaves),wm(K.leaf,{vertexColors:true}),ts.length);
+  wood.userData.what=leaves.userData.what=K.what;
+  ts.forEach((t,j)=>{M.compose(t.p,q.setFromAxisAngle(Y,t.ry),sv.setScalar(t.s));wood.setMatrixAt(j,M);leaves.setMatrixAt(j,M);
+   leaves.setColorAt(j,tc.setRGB(.9+.1*hash3(j,ki,1),.93+.07*hash3(j,ki,2),.86+.14*hash3(j,ki,3)));});}); // no two trees quite the same green
  const rk=inst(new T.DodecahedronGeometry(1,0),wm(0x9a9c9f),16);rk.userData.what='a rock';let nr=0;
  for(let i=0;i<300&&nr<16;i++){const a=rnd()*360,r=3+rnd()*8.2,p=polar(a,r,.08);if(!free(p,a,r,12))continue;M.compose(p,q.setFromAxisAngle(Y,rnd()*6),sv.setScalar(.2+rnd()*.25));rk.setMatrixAt(nr++,M);}
  rk.count=nr;
@@ -1110,8 +1207,23 @@ function setWorld(t){
 }
 // Every animal moves as a pure function of time, so a long exposure can sample any moment of it.
 const seg=(u,a,b)=>clamp((u-a)/(b-a),0,1), arc=v=>Math.sin(Math.PI*v);
-function sheepAnim(t){const z=LIT.sleep;flock.forEach(({nk,ph})=>{const u=(t+ph)%12,down=ease(seg(u,1,1.8))-ease(seg(u,7,7.8));
- nk.rotation.z=lerp(-.85*down+.05*Math.sin(t*1.3+ph)*(1-down)+.05*down*Math.sin(t*6+ph),-.3,z);});} // grazing; at night the head rests low
+// Walking, the legs swing in diagonal pairs at the pace of the ground covered, so the hooves do not slide. At night
+// (LIT.sleep) the sheep folds its legs, settles at home facing its own way, and breathes slowly.
+function sheepAnim(t){const z=LIT.sleep,w=1-z;flock.forEach(s=>{const{bd,nk,ears,legs,tail,ph,path}=s,u=((t+ph)%path.T+path.T)%path.T;
+ let q=path.segs[0];for(const g of path.segs)if(u>=g.t0)q=g;
+ const l=u-q.t0,v=l/(q.t1-q.t0);let f=0,amp=0,h=q.h0,down=0,look=0;
+ if(q.k===0){h=q.h0+(q.h1-q.h0)*ease(v);f=v;amp=.25*arc(v);}
+ else if(q.k===1){f=ease(v);amp=.45*Math.min(1,3*arc(v));}
+ else if(q.k===2)look=Math.sin(v*Math.PI*2)*arc(v);
+ else{const st=seg(l,3.5,4.3);f=ease(st);amp=.3*arc(st);down=ease(seg(l,0,1))-ease(seg(l,q.t1-q.t0-1,q.t1-q.t0));}
+ const gait=(q.s0+q.ds*f)/SHEEP_STRIDE*Math.PI*2,br=z*Math.sin(t*1.4+ph);
+ bd.position.set((q.a.x+(q.b.x-q.a.x)*f)*w,.03*amp*Math.abs(Math.sin(gait))*w-.2*z,(q.a.z+(q.b.z-q.a.z)*f)*w);
+ bd.rotation.y=h+Math.atan2(Math.sin(s.ry-h),Math.cos(s.ry-h))*z;bd.scale.set(1,1+.03*br,1+.02*br);
+ legs.forEach((g,i)=>{g.rotation.z=amp*w*Math.sin(gait+(i===0||i===3?0:Math.PI));g.scale.y=1-.7*z;});
+ nk.rotation.z=lerp(-.85*down+.05*Math.sin(t*1.3+ph)*(1-down)+.05*down*Math.sin(t*6+ph)+(q.k===1?.1+.03*Math.sin(2*gait):0),-.3,z); // grazing and chewing; at night the head rests low
+ nk.rotation.y=.6*look*w;
+ ears.forEach((e,i)=>{const c=((t+ph*1.7+i*1.9)%4.7+4.7)%4.7;e.rotation.x=-e.userData.side*.7*arc(seg(c,0,.3));}); // a flick now and then
+ tail.rotation.y=.6*Math.sin(t*20)*arc(seg(((t+ph)%6.3+6.3)%6.3,0,.8))*w;});}
 // The rooms behind the cabin windows, drawn on two canvases: the colours seen by day (map) and the light that
 // glows at night (emissiveMap). Each window has a 64-pixel cell; 0 and 2 are the living room, 1 and 3 the kitchen, 4 the bedroom.
 function person(c,x,y,s){c.beginPath();c.arc(x,y-s*.62,s*.16,0,7);c.fill();c.beginPath();c.moveTo(x-s*.3,y+s*.5);c.quadraticCurveTo(x-s*.32,y-s*.38,x,y-s*.42);c.quadraticCurveTo(x+s*.32,y-s*.38,x+s*.3,y+s*.5);c.fill();}
@@ -1247,7 +1359,7 @@ const LB=[0,1,2].map(()=>new Beam(0xff9f0a,44,.04)), AFB=new Beam(0xff3b30,22,.0
 // mirrorless: FB carries the live picture from the sensor to the viewfinder or the rear screen; EB is the light the viewfinder's screen sends to the eye
 const FB=new Beam(0x3fa9ff,12,.03), EB=[1,-1].map(s=>{const b=new Beam(0xff9f0a,10,.03);b.set([V(0,EVY+s*.022,-.222),V(0,EVY+s*.02,-.16),V(0,EVY+s*.012,-.1),V(0,EVY+s*.004,.25)]);return b;});
 
-/* ---------- more of the world: stream and waterfall, bridge, oak, thistles with a bee, a spider web ---------- */
+/* ---------- more of the world: stream and waterfall, bridge, oak, thistles with a bee, a spider web, a mushroom log ---------- */
 // Running water: a streaky texture that slides along the flow (v: speed in m/s, tile: metres per texture repeat, W x H: pixels).
 // For a photo, each sub-frame smears the texture over its own share of the shutter time, so the
 // sub-frames add up to separate drops at a short shutter time and to silky lines at a long one.
@@ -1339,12 +1451,12 @@ SUBJ.waterfall.p.copy(hill.localToWorld(V(0,1.2,.95)));
 // an old oak with a rope swing; local +z faces the centre
 const swing={};
 {const g=grp('oak',OAK);g.lookAt(0,0,0);
- const bark=wm(0x5a4232),lf=[wm(0x3d7a2e),wm(0x4a8a37),wm(0x346a29)];
+ const bark=wm(0x5a4232),lf=[wm(0x3d7a2e,{vertexColors:true}),wm(0x4a8a37,{vertexColors:true}),wm(0x346a29,{vertexColors:true})];
  wadd(g,new T.CylinderGeometry(.2,.32,2.6,8),bark,[0,1.3,0]);
  const limb=(a,b,r)=>{const m=rod(g,V(...a),V(...b),r,bark);m.castShadow=m.receiveShadow=true;};
  limb([0,2.2,0],[1.05,2.5,1.05],.075); // the swing branch: at 45° to the centre, so the swing moves partly across the view
  limb([0,2.4,0],[-1,3.1,-.3],.09);limb([0,2.5,0],[.5,3.3,-.8],.08);limb([0,2.55,0],[-.3,3.4,.7],.08);
- [[0,3.75,0,1.45],[1,3.35,.45,1],[-1.05,3.45,-.2,1.1],[.3,4.45,-.3,.95],[-.45,3.35,.9,.85],[.65,3.55,-.95,.9]].forEach(([x,y,z,r],i)=>wadd(g,new T.IcosahedronGeometry(r,0),lf[i%3],[x,y,z],[i,i*2,0],[1,.72,1]));
+ [[0,3.75,0,1.45],[1,3.35,.45,1],[-1.05,3.45,-.2,1.1],[.3,4.45,-.3,.95],[-.45,3.35,.9,.85],[.65,3.55,-.95,.9]].forEach(([x,y,z,r],i)=>wadd(g,clumpGeo(r,70+i,r>.7?2:1),lf[i%3],[x,y,z],[i,i*2,0],[1,.72,1]));
  const pv=new T.Group();pv.position.set(.62,2.38,.62);pv.rotation.y=-Math.PI/4;g.add(pv); // its x axis runs along the branch
  const sw=new T.Group();pv.add(sw);swing.g=sw;
  const rope=wm(0xcbb68c);[-1,1].forEach(x=>{rod(sw,V(x*.2,0,0),V(x*.2,-1.78,0),.012,rope).castShadow=true;});
@@ -1429,6 +1541,57 @@ const web={};
  [[-1.15,.009],[-.45,.0082],[.35,.007],[.95,.0085]].forEach(([a,l])=>[-1,1].forEach(sx=>{const o=V(sx*.0012,-.0015,.001),dir=V(sx*Math.cos(a),Math.sin(a),0),kn=o.clone().addScaledVector(dir,l*.5).add(V(0,0,.0022)),ft=o.clone().addScaledVector(dir,l).setZ(-.0015);rod(sp,o,kn,.00034,dk);rod(sp,kn,ft,.00026,dk);}));
  g.updateMatrixWorld(true);SUBJ.web.p.copy(sp.localToWorld(V(0,.004,.003)));}
 
+// a fallen log with tiny mushrooms on it (macro). It lies from the grass up onto a boulder, so its broken end is
+// 0.75 m up and 1.1 m from the centre: close enough for the macro lens, and high enough for the camera to look down on.
+{const g=grp('mushrooms',polar(165,1.1)),a=polar(147,2.65).sub(g.position).setY(.15),b=V(0,.74,0),R=.15;
+ const dir=b.clone().sub(a),len=dir.length();dir.normalize();
+ const up=V(0,1,0).addScaledVector(dir,-dir.y).normalize(),side=dir.clone().cross(up); // across the log: up and to the side
+ const onTop=(s,ang)=>b.clone().addScaledVector(dir,-s).addScaledVector(up,R*Math.cos(ang)).addScaledVector(side,R*Math.sin(ang)); // s metres back from the broken end
+ // knobbly bark; the end rings stay round, to meet the end discs. Faces that look up are mossy.
+ const bg=new T.CylinderGeometry(R,R*1.06,len,14,10,true),bp=bg.attributes.position;
+ for(let i=0;i<bp.count;i++){const x=bp.getX(i),y=bp.getY(i),z=bp.getZ(i),edge=Math.abs(Math.abs(y)-len/2)<1e-4,k=edge?1:1+.12*(hash3(Math.round(x*50),Math.round(y*50),Math.round(z*50))-.5)+.05*Math.sin(y*30+Math.atan2(z,x)*3);bp.setXYZ(i,x*k,y,z*k);}
+ bg.applyMatrix4(new T.Matrix4().compose(a.clone().add(b).multiplyScalar(.5),new T.Quaternion().setFromUnitVectors(Y,dir),V(1,1,1)));
+ const lg=bg.toNonIndexed();lg.computeVertexNormals();
+ {const n=lg.attributes.normal,c=new Float32Array(n.count*3),bark=new T.Color(0x5b4633),moss=new T.Color(0x5d8c34),tc=new T.Color();
+  for(let i=0;i<n.count;i+=3){const u=(n.getY(i)+n.getY(i+1)+n.getY(i+2))/3,m=u>.7||(u>.3&&hash3(i,3,7)<.7);tc.copy(m?moss:bark).multiplyScalar(.8+.3*hash3(i,5,1));for(let j=0;j<3;j++)tc.toArray(c,(i+j)*3);}
+  lg.setAttribute('color',new T.BufferAttribute(c,3));}
+ // the cut ends: growth rings, a dark rotten heart, the bark rim and a few drying cracks
+ const rings=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');x.fillStyle='#c9a26e';x.fillRect(0,0,128,128);
+  x.lineWidth=1.2;for(let r=8,i=0;r<60;r+=3+(i*7)%3,i++){x.strokeStyle=`rgba(120,80,45,${.3+.08*(i%4)})`;x.beginPath();x.arc(64,64,r,0,7);x.stroke();}
+  x.fillStyle='#4a3424';x.beginPath();x.arc(64,64,8,0,7);x.fill();x.strokeStyle='#3b2a1c';x.lineWidth=8;x.beginPath();x.arc(64,64,60,0,7);x.stroke();
+  x.strokeStyle='rgba(60,40,25,.85)';x.lineWidth=1.5;for(const an of[.4,2.1,3.9,5.2]){x.beginPath();x.moveTo(64+Math.cos(an)*9,64+Math.sin(an)*9);x.lineTo(64+Math.cos(an)*48,64+Math.sin(an)*48);x.stroke();}
+  const t=new T.CanvasTexture(c);t.anisotropy=4;return t;})(),endM=wm(0xffffff,{map:rings});
+ [[b,dir,R],[a,dir.clone().negate(),R*1.06]].forEach(([p,d,r])=>{const e=add(g,new T.CircleGeometry(r,14),endM,[p.x,p.y,p.z]);e.quaternion.setFromUnitVectors(V(0,0,1),d);});
+ // the broken end: a few long pale splinters still standing along the top of its rim, where the trunk snapped
+ const wood=wm(0xb08a5c);
+ [-.9,-.35,.2,.75].forEach((an,i)=>{const l=.08+.07*hash3(i,1,2),p=b.clone().addScaledVector(up,R*.85*Math.cos(an)).addScaledVector(side,R*.85*Math.sin(an)).addScaledVector(dir,l/2-.01);
+  add(g,new T.ConeGeometry(.009+.006*hash3(i,2,3),l,4),wood,[p.x,p.y,p.z],null,[1,1,.6]).quaternion.setFromUnitVectors(Y,dir.clone().addScaledVector(up,-.15).normalize());});
+ [[.45,.4],[.7,-.3],[.95,.15],[1.2,-.5]].forEach(([s,an],i)=>{const p=onTop(s,an);wadd(g,clumpGeo(.045+.02*hash3(i,4,4),90+i),wm(0x4f7f2c,{vertexColors:true}),p.toArray(),null,[1,.45,1]);}); // moss cushions
+ // bracket fungi: thin shelves half sunk into the log's side, banded like turkey tail
+ const shelf=(()=>{const s=new T.SphereGeometry(1,18,5).toNonIndexed(),p=s.attributes.position,c=new Float32Array(p.count*3),tc=new T.Color(),cols=[0x8a4e26,0xd29a55,0x6b4a33,0xe6c48a];
+  for(let i=0;i<p.count;i++){const r=Math.hypot(p.getX(i),p.getZ(i));tc.setHex(r>.92?0xefe2c4:cols[Math.floor(r*6)%4]).toArray(c,i*3);}s.setAttribute('color',new T.BufferAttribute(c,3));s.computeVertexNormals();return s;})();
+ const shM=wm(0xffffff,{vertexColors:true});
+ [[.5,1.25,.075],[.58,1.32,.055],[.72,1.2,.065]].forEach(([s,an,r])=>{const p=onTop(s,an);wadd(g,shelf,shM,p.toArray(),[0,Math.atan2(side.x,side.z),0],[r,.012,r*.75]);});
+ // the mushrooms: bonnets on thin stems, standing straight up from the top of the log near its broken end. Caps are
+ // brown at the tip and pale at the rim; stems pale, darker at the foot. One mesh; at night they glow a faint green.
+ // the cap's profile runs from the gills under it, out to the rim and up to the tip: in that order its faces look out
+ const cap=(rc,hc)=>{const pts=[new T.Vector2(rc*.25,-.0004),new T.Vector2(rc*.9,-.0008)];for(let i=6;i>=0;i--){const t=i/6;pts.push(new T.Vector2(rc*Math.sin(t*Math.PI/2)**.8,hc*(1-t**1.7)));}
+  const l=new T.LatheGeometry(pts,12).toNonIndexed(),p=l.attributes.position,c=new Float32Array(p.count*3),tc=new T.Color();
+  for(let i=0;i<p.count;i++){const y=p.getY(i);tc.setHex(0xc89258).lerp(new T.Color(0x5a3418),clamp(y/hc,0,1)**1.2);if(y<0)tc.setHex(0xe0cfb0);tc.toArray(c,i*3);}
+  l.setAttribute('color',new T.BufferAttribute(c,3));return l;};
+ const stem=(r,h)=>{const s=new T.CylinderGeometry(r,r*1.25,h,6,3),p=s.attributes.position,c=new Float32Array(p.count*3),tc=new T.Color();
+  for(let i=0;i<p.count;i++){tc.setHex(0xe6dac6).lerp(new T.Color(0x8a6a4a),clamp(.5-p.getY(i)/h,0,1)**2).toArray(c,i*3);}s.setAttribute('color',new T.BufferAttribute(c,3));s.translate(0,h/2,0);return s;};
+ const bits=[],e=new T.Euler();let main=null;
+ [[.1,0,.032,.011],[.13,.25,.027,.009],[.08,-.3,.024,.008],[.16,-.1,.03,.01],[.06,.45,.018,.007],[.19,.35,.022,.008],[.21,-.4,.02,.007],[.11,-.6,.014,.005],[.15,.6,.012,.0045]].forEach(([s,an,h,rc],i)=>{
+  const p=onTop(s,an).addScaledVector(Y,-.004),lean=e.set((hash3(i,6,1)-.5)*.35,0,(hash3(i,6,2)-.5)*.35),m=new T.Matrix4().compose(p,new T.Quaternion().setFromEuler(lean),V(1,1,1));
+  bits.push([stem(rc*.16,h),m],[cap(rc,rc*1.1),m.clone().multiply(new T.Matrix4().makeTranslation(0,h,0))]);
+  if(!i)main=V(0,h+rc*.5,0).applyMatrix4(m);});
+ mergeStatic(g); // splinters, moss and shelves; the log and the rock are added after, so they keep their names
+ wadd(g,lg,wm(0xffffff,{vertexColors:true})).userData.what='the fallen log';
+ wadd(g,clumpGeo(.42,81,1,.3),wm(0x8d8f8c,{vertexColors:true}),b.clone().lerp(a,.3/len).setY(.12).toArray(),null,[1,.85,1.1]).userData.what='a rock'; // the boulder the log rests on
+ add(g,joinGeo(bits),lamp(wm(0xffffff,{vertexColors:true,roughness:.55}),0,0x3dff70,.2)).castShadow=true;
+ g.updateMatrixWorld(true);SUBJ.mushrooms.p.copy(g.localToWorld(main));}
+
 function moreAnim(t){
  stream.tex.offset.y=-(t*stream.v/stream.tile)%1;falls.tex.offset.y=(t*falls.v/falls.tile)%1;flowOff.value=stream.tex.offset.y;
  foam.forEach((m,i)=>{const s=1+.22*Math.sin(t*7+i*1.7);m.scale.set(s,.5*s,s);});
@@ -1509,36 +1672,90 @@ function boatAnim(t){const w=t*Math.PI*2/40,d=(65+20*Math.sin(w))*Math.PI/180,r=
 // an old tree with a hollow, 10.5 m out between the cabin and the toucan's tree; an owl lives in it
 const owl={};
 {const g=grp(null,polar(140,10.5));g.userData.what='the owl\'s tree';g.lookAt(0,0,0); // the hollow faces the centre
- const bark=wm(0x4b3b2f),lf=wm(0x2f5f2a);
+ const bark=wm(0x4b3b2f),lf=wm(0x2f5f2a,{vertexColors:true});
  wadd(g,new T.CylinderGeometry(.3,.42,3,9),bark,[0,1.5,0]);
  [[0,2.8,0,-.5,3.9,-.2,.11],[0,2.6,0,.8,3.5,-.1,.1],[0,2.2,0,-.75,2.9,.25,.08],[0,3,0,.3,4.1,.3,.08]].forEach(([a,b,c,d,e,f,r])=>{rod(g,V(a,b,c),V(d,e,f),r,bark).castShadow=true;});
- [[-.55,4,-.2,.55],[.85,3.6,-.1,.5],[.35,4.25,.3,.45]].forEach(([x,y,z,r])=>wadd(g,new T.IcosahedronGeometry(r,0),lf,[x,y,z],null,[1,.7,1]));
+ [[-.55,4,-.2,.55],[.85,3.6,-.1,.5],[.35,4.25,.3,.45]].forEach(([x,y,z,r],i)=>wadd(g,clumpGeo(r,60+i),lf,[x,y,z],null,[1,.7,1]));
  add(g,new T.CircleGeometry(.14,20),wm(0x120c08),[0,2.3,.335],null,[1,1.35,1]); // the dark hole, with a raised rim and a stub of branch below it
  add(g,new T.TorusGeometry(.14,.035,6,20),wm(0x3a2e24),[0,2.3,.335],null,[1,1.35,1]);
  rod(g,V(0,2.07,.25),V(0,2.09,.5),.035,bark);
- // the owl, 30 cm tall, facing +z with its feet at its origin
+ // the owl, a barn owl about 33 cm tall, facing +z with its feet at its origin: a white heart-shaped face with dark
+ // eyes, a golden back and wings, a white front. Body and wings sit in their own group, so the owl can fluff up.
  const o=new T.Group();o.userData.subject='owl';g.add(o);owl.g=o;
- const brn=wm(0x8a6646),lt=wm(0xd4b48a),dk=wm(0x3a2a1c);
- add(o,new T.SphereGeometry(1,12,10),brn,[0,.12,0],null,[.095,.13,.085]);
- add(o,new T.SphereGeometry(1,12,8),lt,[0,.11,.04],null,[.07,.1,.055]); // pale breast
- [-1,1].forEach(x=>add(o,new T.SphereGeometry(1,10,8),dk,[x*.082,.13,-.01],null,[.03,.1,.07])); // folded wings
- [-1,1].forEach(x=>[-.35,0,.35].forEach(a=>add(o,new T.ConeGeometry(.006,.025,5),dk,[x*.03+Math.sin(a)*.012,.006,.05+Math.cos(a)*.008],[Math.PI/2+.4,0,-a]))); // talons
- [[-.025,.08],[.025,.08],[0,.06],[-.03,.12],[.03,.12],[0,.1],[-.015,.145],[.015,.145]].forEach(([x,y])=>add(o,new T.SphereGeometry(1,6,4),dk,[x,y,.04+.055*Math.sqrt(Math.max(0,1-(x/.07)**2-((y-.11)/.1)**2))],null,[.005,.011,.003])); // streaks on the pale breast
+ // plumage drawn on canvases: golden buff washed with grey and dotted with small white pearls (head, back, wings),
+ // and for the body the same with a white front speckled with a few dark dots. A sphere's front is at u = 0.25.
+ const plume=draw=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');let sd=7;const r=()=>(sd=sd*16807%2147483647)/2147483647;
+  draw(x,r);const t=new T.CanvasTexture(c);t.anisotropy=4;return t;};
+ const cape=(x,r,n)=>{x.fillStyle='#d2a05a';x.fillRect(0,0,128,128);
+  for(let i=0;i<40;i++){x.fillStyle='rgba(125,125,135,.3)';x.beginPath();x.ellipse(r()*128,r()*128,4+r()*8,2+r()*4,r()*3,0,7);x.fill();}
+  for(let i=0;i<n;i++){const px=r()*128,py=r()*128;x.fillStyle='rgba(45,32,24,.8)';x.beginPath();x.arc(px,py+1,1,0,7);x.fill();x.fillStyle='#fbf7ee';x.beginPath();x.arc(px,py,1.1,0,7);x.fill();}};
+ const capeT=plume((x,r)=>cape(x,r,140));
+ const wingT=plume((x,r)=>{cape(x,r,90);x.fillStyle='rgba(110,78,48,.55)';for(let y=72;y<128;y+=9)x.fillRect(0,y,128,2.5);}); // bars on the flight feathers
+ const bodyT=plume((x,r)=>{cape(x,r,120);const gr=x.createLinearGradient(0,0,128,0);
+  gr.addColorStop(0,'rgba(246,242,233,0)');gr.addColorStop(.08,'#f6f2e9');gr.addColorStop(.42,'#f6f2e9');gr.addColorStop(.5,'rgba(246,242,233,0)');
+  x.fillStyle=gr;x.fillRect(0,14,128,114);x.fillStyle='rgba(70,48,30,.7)';for(let i=0;i<40;i++){x.beginPath();x.arc(10+r()*44,24+r()*100,.8,0,7);x.fill();}});
+ const capeM=wm(0xffffff,{map:capeT}),wingM=wm(0xffffff,{map:wingT}),bodyM=wm(0xffffff,{map:bodyT}),leg=wm(0xf3eee4),toe=wm(0xa89890);
+ const bd=new T.Group();o.add(bd);owl.bd=bd;
+ const pear=new T.SphereGeometry(1,18,14),pp=pear.attributes.position;for(let i=0;i<pp.count;i++){const k=1-.1*pp.getY(i);pp.setXYZ(i,pp.getX(i)*k,pp.getY(i),pp.getZ(i)*k);}pear.computeVertexNormals(); // wider low down
+ add(bd,pear,bodyM,[0,.12,0],null,[.09,.13,.082]);
+ add(bd,new T.SphereGeometry(1,10,6),wingM,[0,.03,-.078],[.5,0,0],[.04,.065,.015]); // tail
+ owl.wings=[-1,1].map(x=>{const w=new T.Group();w.position.set(x*.066,.2,-.018);w.userData.side=x;bd.add(w); // folded wings, hinged at the shoulder
+  add(w,new T.SphereGeometry(1,12,8),wingM,[x*.012,-.088,0],[0,0,-x*.08],[.03,.115,.078]);return w;});
+ [-1,1].forEach(x=>{add(o,new T.SphereGeometry(1,8,6),leg,[x*.024,.02,.045],null,[.02,.03,.022]); // feathered legs
+  [-.35,0,.35].forEach(a=>add(o,new T.ConeGeometry(.006,.025,5),toe,[x*.024+Math.sin(a)*.012,.006,.062+Math.cos(a)*.008],[Math.PI/2+.4,0,-a]));}); // toes
  const hd=new T.Group();hd.position.set(0,.25,.01);o.add(hd);owl.hd=hd;
- add(hd,new T.SphereGeometry(.078,14,10),brn,null,null,[1,.92,.95]);
- add(hd,new T.SphereGeometry(1,14,8),lt,[0,-.004,.045],null,[.065,.055,.035]); // face
- add(hd,new T.ConeGeometry(.012,.03,6),dk,[0,-.018,.078],[Math.PI*.6,0,0]); // beak
- const eye=std(0xf2b51e,{roughness:.25}),pup=std(0x0a0a0a,{roughness:.2});
- owl.lids=[-1,1].map(x=>{add(hd,new T.ConeGeometry(.02,.06,6),brn,[x*.045,.075,0],[0,0,-x*.35]); // ear tufts
-  add(hd,new T.SphereGeometry(.019,12,8),eye,[x*.028,.008,.066]);add(hd,new T.SphereGeometry(.009,10,8),pup,[x*.029,.008,.078],null,[1,1,.5]);
-  return add(hd,new T.SphereGeometry(.021,12,8),brn,[x*.028,.008,.066]);}); // eyelid: flat when open, a full ball when shut
+ add(hd,new T.SphereGeometry(.085,18,14),capeM,null,null,[1,.95,.86]);
+ // The heart-shaped face: its outline is the edge of two ovals round the eyes and a third below them, down to the chin.
+ // It is a shallow dish with a raised ginger rim, wrapping back at the sides and tucked in at the chin. A buff ridge
+ // runs down to the beak, and a brown smudge sits in front of each eye. Built as rings round a centre, so it can be
+ // shaded by vertex colour.
+ const inFace=(x,y)=>((x+.028)/.042)**2+((y-.004)/.052)**2<1||((x-.028)/.042)**2+((y-.004)/.052)**2<1||(x/.024)**2+((y+.045)/.042)**2<1;
+ const faceZ=(x,y,f)=>.078+.012*f**3-.04*(x/.07)**2-.025*clamp((-.03-y)/.05,0,1)**1.5+.005*Math.exp(-((x/.006)**2))*clamp((y+.04)/.015,0,1)*(1-.5*f);
+ const NS=40,NR=8,cy=-.005,edge=[];
+ for(let i=0;i<NS;i++){const an=i/NS*Math.PI*2;let r=0;while(r<.12&&inFace(Math.cos(an)*r,cy+Math.sin(an)*r))r+=.0005;edge.push(r);}
+ {const pos=[],col=[],idx=[],tc=new T.Color(),white=new T.Color(0xf6f2ea),rim=new T.Color(0xc98d52),dark=new T.Color(0x8e5f36),ridge=new T.Color(0xe2c4a0),smudge=new T.Color(0xb59d82);
+  const vert=(x,y,f)=>{pos.push(x,y,faceZ(x,y,f));tc.copy(white).lerp(ridge,Math.exp(-((x/.006)**2))*clamp((y+.04)/.015,0,1)*.8);
+   [-1,1].forEach(sx=>tc.lerp(smudge,.55*Math.exp(-((x-sx*.013)**2+(y+.004)**2)/.00012)));
+   tc.lerp(rim,clamp((f-.8)/.12,0,1));tc.lerp(dark,clamp((f-.93)/.07,0,1));col.push(tc.r,tc.g,tc.b);};
+  vert(0,cy,0);
+  for(let k=1;k<=NR;k++)for(let i=0;i<NS;i++){const an=i/NS*Math.PI*2,f=k/NR;vert(Math.cos(an)*edge[i]*f,cy+Math.sin(an)*edge[i]*f,f);}
+  const v=(k,i)=>k?1+(k-1)*NS+(i%NS):0;
+  for(let i=0;i<NS;i++){idx.push(0,v(1,i),v(1,i+1));for(let k=2;k<=NR;k++)idx.push(v(k-1,i),v(k,i),v(k,i+1),v(k-1,i),v(k,i+1),v(k-1,i+1));}
+  const fg=new T.BufferGeometry();fg.setAttribute('position',new T.Float32BufferAttribute(pos,3));fg.setAttribute('color',new T.Float32BufferAttribute(col,3));fg.setIndex(idx);fg.computeVertexNormals();
+  add(hd,fg,wm(0xffffff,{vertexColors:true,flatShading:false}));}
+ // big round dark eyes set into the dish, each with a large glint and a small one; the beak, pale and hooked, half
+ // hidden in the ridge
+ const eyeM=std(0x140c08,{roughness:.1}),glint=new T.MeshBasicMaterial({color:0xf2f2f2}),lid=wm(0xe9e2d6),ES=[1.05,1,.62];
+ // Each eye sits square to the face where it is: the face curves back toward the sides, so an eye facing straight
+ // ahead would show its back half there, where the lid cannot reach. Its middle is 4 mm under the face, so only the
+ // front of the eye shows, and the lid, which covers that front half when shut, closes it completely.
+ const fAt=(x,y)=>{const an=(Math.atan2(y-cy,x)+Math.PI*2)%(Math.PI*2)/(Math.PI*2)*NS,i=Math.floor(an)%NS;return Math.min(1,Math.hypot(x,y-cy)/lerp(edge[i],edge[(i+1)%NS],an%1));};
+ const surf=(x,y)=>faceZ(x,y,fAt(x,y)),dh=.002;
+ owl.lids=[-1,1].map(x=>{const ex=x*.028,ey=.01,n=V(-(surf(ex+dh,ey)-surf(ex-dh,ey))/(2*dh),-(surf(ex,ey+dh)-surf(ex,ey-dh))/(2*dh),1).normalize();
+  const eg=new T.Group();eg.position.set(ex,ey,surf(ex,ey)).addScaledVector(n,-.004);eg.quaternion.setFromUnitVectors(V(0,0,1),n);hd.add(eg);
+  add(eg,new T.SphereGeometry(.016,16,12),eyeM,null,null,ES);
+  add(eg,new T.SphereGeometry(.0028,8,6),glint,[-.0045,.005,.0088],null,[1,1,.3]);add(eg,new T.SphereGeometry(.0012,6,4),glint,[.004,-.004,.009],null,[1,1,.4]); // flat on the eye, under the shut lid
+  // the upper lid: a cap over the eye that swings down over it; at -0.7 only its edge shows, at pi/2 the eye is shut.
+  // It turns inside a group that has the eye's shape, so it keeps that shape at every angle.
+  const ls=new T.Group(),l=new T.Group();ls.scale.set(...ES);eg.add(ls);ls.add(l);add(l,new T.SphereGeometry(.0175,16,6,0,Math.PI*2,0,Math.PI/2),lid);return l;});
+ add(hd,new T.ConeGeometry(.008,.024,6),wm(0xead6c8),[0,-.03,faceZ(0,-.03,.6)+.003],[Math.PI*.62,0,0]);
  g.updateMatrixWorld(true);SUBJ.owl.p.copy(g.localToWorld(V(0,2.33,.4)));}
-function owlAnim(t){ // asleep inside the hole by day; at night it sits at the edge, turns its head in quick moves and blinks
+// By day it rests inside the hole, breathing, and blinks now and then. At night it sits at the edge of the hole: it
+// turns its head in quick moves, cocks it, bobs it to judge distance, blinks and winks, and now and then fluffs up its
+// feathers or stretches a wing.
+function owlAnim(t){
  const a=LIT.sleep,u=t%10,turn=ease(seg(u,3,3.25))*1.1-ease(seg(u,5.5,5.75))*1.8+ease(seg(u,8.2,8.45))*.7;
  // by day it leans back into the trunk, so the face fills the hole and the body stays hidden behind the dark disc
- const lean=.4*(1-a);owl.g.position.set(0,lerp(2.07,2.11,a),lerp(.163,.37,a));owl.g.rotation.x=lean;
- owl.hd.rotation.set(-lean-.15*(1-a),turn*a,0);
- const shut=Math.max(1-a,(t%4.3)<.15?1:0);owl.lids.forEach(l=>{l.scale.y=lerp(.06,1,shut);});}
+ const lean=.4*(1-a);owl.g.position.set(0,lerp(2.07,2.11,a),lerp(.19,.37,a));owl.g.rotation.x=lean;
+ const v=t%13,tilt=.35*arc(seg(v,1,2.4))-.3*arc(seg(v,7,8.3)),bob=.012*Math.sin(t*9)*arc(seg(t%17,10,11.6));
+ // A slow, stately blink every 7.3 s: the lids sink over 0.55 s, stay shut a moment, then lift over 0.7 s. The head
+ // rises a little with it and settles a little after the eyes are open again. At night one eye also winks slowly.
+ const ss=v=>.5-.5*Math.cos(Math.PI*v),ub=t%7.3,uw=(t+3)%11.7;
+ const blink=ss(seg(ub,0,.55))-ss(seg(ub,.8,1.5)),wink=a>.5?ss(seg(uw,0,.5))-ss(seg(uw,.75,1.45)):0,lift=ss(seg(ub,0,.7))-ss(seg(ub,.9,1.9));
+ owl.hd.rotation.set(-lean-.15*(1-a)+.04*(1-a)*Math.sin(t*.8)-.07*lift,turn*a,tilt*a);owl.hd.position.x=bob*a;
+ const fl=arc(seg(t%19,14,14.9))*a,br=.015*Math.sin(t*1.7);owl.bd.scale.set(1+.1*fl+br*.5,1+.04*fl+br,1+.1*fl+br*.5);
+ owl.wings.forEach(w=>{const st=w.userData.side<0?arc(seg(t%29,20,21.6))*a:0;w.rotation.z=w.userData.side*(.35*fl+.7*st);w.scale.set(1,1+.2*st,1+.45*st);}); // the wing on its -x side stretches and fans out
+ owl.lids.forEach((l,i)=>{l.rotation.x=lerp(-.7,Math.PI/2,Math.max(blink,i?wink:0));});}
 
 // an airliner far out over the sea (on the backdrop layer: only the camera sees it). It crosses on a straight line
 // 110 m out at its nearest, from behind the hills on the right to behind the hills on the left, then waits out of sight.
@@ -1787,7 +2004,48 @@ function renderParts(){$('#chips').innerHTML=parts().map(p=>`<button type="butto
 // subjects grouped by the lens that suits them; the group of the mounted lens is marked
 const AIMG=[['Places',null],['Wide-angle','wide'],['Zoom','zoom'],['Telephoto','tele'],['Macro','macro']];
 $('#aim').innerHTML=AIMG.map(([h,l])=>`<div class="aimg" data-lensg="${l||''}"><div class="aimh">${h}</div><div class="chips wrap">${Object.entries(SUBJ).filter(([,s])=>(s.lens||null)===l).map(([k,s])=>`<button type="button" data-aim="${k}">${s.name}</button>`).join('')}</div></div>`).join('');
-const lensChips=()=>Object.entries(LENS).map(([k,l])=>{const[a,...b]=l.label.split(' ');return`<button type="button" data-lens="${k}" aria-pressed="${k===(swapping||S.lens)}">${a}<small>${b.join(' ')}</small></button>`;}).join('');
+// Side views for the lens and camera buttons, drawn from the 3D model: forward to the right, up at the top, in cm.
+// Each outer part is drawn as the outline around its points, shaded by its material; the parts inside (glass, iris,
+// mirror, sensor and so on) are left out. Every mesh has its own copy of its material, so the material is known by its colour.
+const hex=m=>m.color.getHex(),TONE=new Map([[mTele,0],[mMetal,2],[mGold,3],[mRub,4]].map(([m,t])=>[hex(m),t]));
+const SHELL=new Set(['body','lens','focus','lcd','eyepiece','button']),own=q=>(q.updateMatrix(),q.matrix),I4=new T.Matrix4();
+function hull(p){ // Andrew's monotone chain: lower half, then upper
+ p.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const h=[],cross=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+ for(const s of[p,[...p].reverse()]){const k=h.length;for(const q of s){while(h.length>=k+2&&cross(h[h.length-2],h[h.length-1],q)<=0)h.pop();h.push(q);}h.pop();}
+ return h;
+}
+// [tone, outline] for each outer part under root, in root space raised by dy metres. place(q) is a node's matrix in its
+// parent, or null to leave out everything under it.
+function sideView(root,place,dy=0){
+ const out=[],v=new T.Vector3();
+ root.traverse(o=>{
+  if(!o.isMesh||!SHELL.has(o.userData.part)||hex(o.material)===hex(mGlass))return;
+  const m=new T.Matrix4();for(let q=o;q!==root;q=q.parent){const p=place(q);if(!p)return;m.premultiply(p);}
+  const a=o.geometry.attributes.position,p=[];
+  for(let i=0;i<a.count;i++){v.fromBufferAttribute(a,i).applyMatrix4(m);p.push([-v.z*100,-(v.y+dy)*100]);}
+  out.push([TONE.get(hex(o.material))??1,hull(p)]);});
+ return out;
+}
+// One SVG per set, all at one scale so the sizes compare; the tallest set is h px high.
+function icons(sets,h){
+ const ys=Object.values(sets).flat().flatMap(([,p])=>p.map(q=>q[1])),y0=Math.min(...ys),y1=Math.max(...ys),px=h/(y1-y0),r=n=>Math.round(n*10)/10,I={};
+ for(const k in sets){
+  const s=sets[k].sort((a,b)=>a[0]-b[0]),xs=s.flatMap(([,p])=>p.map(q=>q[0])),x0=Math.min(...xs),x1=Math.max(...xs); // light parts first, so rings and trims lie on top
+  I[k]=`<svg class="lic" viewBox="${r(x0)} ${r(y0)} ${r(x1-x0)} ${r(y1-y0)}" width="${r((x1-x0)*px)}" height="${h}" aria-hidden="true">`
+   +s.map(([t,p])=>`<path class="${'wbmgr'[t]}" d="M${p.map(q=>r(q[0])+' '+r(q[1])).join('L')}Z"/>`).join('')+'</svg>';
+ }
+ return I;
+}
+// the lenses with the front group at rest
+const lensView=(id,dy)=>sideView(LG[id].g,q=>q===LG[id].fr?I4:own(q),dy);
+const LICON=icons(Object.fromEntries(Object.keys(LG).map(id=>[id,lensView(id)])),40);
+// Both bodies carry the same zoom lens, so only the bodies differ. The body groups and the sensor module are placed
+// where attachBody puts them for that body; the mounted lens is left out and the zoom drawn on the mount instead.
+const BICON=icons(Object.fromEntries(Object.keys(BODY).map(b=>[b,[
+ ...sideView(camG,q=>q===mount||q===bodyD||q===bodyM?null:q===sensG?new T.Matrix4().makeTranslation(0,0,BODY[b].z):own(q)),
+ ...sideView(BODY[b].g,own),...lensView('zoom',A)]])),28);
+document.querySelectorAll('[data-body]').forEach(b=>b.insertAdjacentHTML('afterbegin',BICON[b.dataset.body]));
+const lensChips=()=>Object.entries(LENS).map(([k,l])=>{const[a,...b]=l.label.split(' ');return`<button type="button" data-lens="${k}" aria-pressed="${k===(swapping||S.lens)}">${LICON[k]}${a} <small>${b.join(' ')}</small></button>`;}).join('');
 $('#lenses').innerHTML=lensChips();
 function renderLensUI(){document.querySelectorAll('[data-lens]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lens===(swapping||S.lens))));document.querySelectorAll('.aimg').forEach(g=>g.classList.toggle('on',g.dataset.lensg===(swapping||S.lens)));$('#lensD').textContent=L().name+'. '+L().text.split('. ')[0]+'.';}
 $('#pts').innerHTML=VFP.map(p=>`<i class="pt" style="left:${(p[0]+1)*50}%;top:${(1-p[1])*50}%"></i>`).join('');
@@ -1808,7 +2066,7 @@ function renderCard(){
  if(!p){$('#cName').textContent='Follow the light';$('#cRole').textContent='Click a part of the camera, or take the tour';$('#cText').textContent=INTRO[S.body];$('#cCtl').innerHTML='<button class="pri" type="button" data-act="tour">Start the tour</button>';$('#cNav').hidden=true;return;}
  $('#cName').textContent=partVal(p,'name');$('#cRole').textContent=partVal(p,'role');$('#cText').textContent=val(partVal(p,'text'));
  const act=partVal(p,'act'),a=act&&act();
- $('#cCtl').innerHTML=(p.id==='lens'?'<div class="chips wrap" role="group" aria-label="Lens">'+lensChips()+'</div>':'')+(p.ctl||[]).map(k=>row(k,'c')).join('')+(a?`<button class="pri" type="button" data-act="${p.id}">${a}</button>`:'');
+ $('#cCtl').innerHTML=(p.id==='lens'?'<div class="chips wrap lensrow" role="group" aria-label="Lens">'+lensChips()+'</div>':'')+(p.ctl||[]).map(k=>row(k,'c')).join('')+(a?`<button class="pri" type="button" data-act="${p.id}">${a}</button>`:'');
  const ps=parts(),i=ps.indexOf(p);$('#cIdx').textContent=(i+1)+' of '+ps.length;$('#cNav').hidden=false;$('#prev').disabled=i===0;$('#next').disabled=i===ps.length-1;
  sync();
  const ch=$('#chips'),b=ch.querySelector('[data-part="'+p.id+'"]');if(b)ch.scrollTo({left:b.offsetLeft-ch.clientWidth/2+b.offsetWidth/2,behavior:RM?'auto':'smooth'});
@@ -1913,6 +2171,7 @@ const spotRay=new T.Raycaster(),_sp=V(),_down=V(0,-1,0),_sph=new T.Sphere();
 // (userData.air: the balloon, the clouds, smoke) do not count. userData.what names a thing that is not a subject.
 function spotBlock(x,z){
  if(Math.hypot(x,z)>TR-1.55)return'In the way: the railway.'; // the feet, 0.95 m out, stay clear of the bank (0.45 m inside the track)
+ for(const s of flock)if(Math.hypot(x-s.home.x,z-s.home.z)<s.roam+1.05)return'In the way: a sheep.'; // the ground each one wanders over
  const near=[];world.traverseVisible(o=>{if(!o.isMesh||o.userData.soft)return;
   if(!o.isInstancedMesh){const g=o.geometry;if(!g.boundingSphere)g.computeBoundingSphere();_sph.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);if(Math.hypot(_sph.center.x-x,_sph.center.z-z)>_sph.radius+1.05)return;}
   near.push(o);});
@@ -2221,6 +2480,76 @@ function walk(dt){
  const t=controls.target.clone().add(m),r=Math.hypot(t.x,t.z),lim=WR+3; // the view keeps the world in reach
  if(r>lim)m.x-=t.x*(1-lim/r),m.z-=t.z*(1-lim/r);
  controls.target.add(m);cam.position.add(m);}
+
+/* ---------- button tips ---------- */
+// One short line on what a button does, only where its label does not already say it: a camera term, an effect you
+// cannot guess, or a warning. Plain labels (aim targets, lenses, parts, times of day, Next, Close) get no tip.
+// The tip opens next to the button on mouse hover (after a short wait, then at once while the pointer moves along a
+// row), on keyboard focus, and while a finger holds a button down; a hold that opened the tip does not also press the
+// button. The text is made when the tip opens, so it fits the camera body in use and the state of the toggles at that
+// moment. The focused button names the tip as its description for screen readers.
+const flipTip=()=>ML()?null:S.mode==='vf'?'Lift the mirror, so the light goes straight to the sensor and the rear screen.':'Lower the mirror, so the light goes up to the viewfinder again.';
+const TIP={
+ // by button id
+ id:{tCut:'Cut the camera body open to show the parts inside. Press again to close it.',
+ tMove:'Pick a new spot for the tripod, on open grass or sand. Press again to stop.',
+ fix:'Set the shutter, ISO and aperture so the photo matches the light meter.',
+ lbDel:'Delete this photo from the card. You cannot undo this.'},
+ body:{d:'Show a camera with a mirror and an optical viewfinder.',m:'Show a camera with no mirror. The sensor feeds a small screen in the viewfinder.'},
+ mode:{vf:()=>ML()?'See the live picture on the small screen in the viewfinder.':'Look through the optical viewfinder, by way of the mirror.',
+  lv:()=>ML()?'See the live picture on the rear screen.':'Lift the mirror and see the live picture on the rear screen.'},
+ esh:{0:'Use the two shutter curtains. Fast motion stays straight.',1:'Use the silent electronic shutter. Fast motion can lean.'},
+ wb:{auto:'Let the camera correct the colour of the light.',day:'Set the colours for the midday sun.',shade:'Make the colours warmer, for shade, cloud or blue hour.',tung:'Make the colours cooler, for warm lamp light.'},
+ // the action button on a part's card, by part
+ act:{mirror:flipTip,sensor:flipTip,lcd:flipTip,eyepiece:flipTip,
+  shutter:()=>!ML()?null:S.esh?'Switch to the shutter with two curtains. Fast motion stays straight.':'Switch to the silent shutter, which reads the sensor row by row.',
+  processor:'Take a photo and watch the data go to the processor and the card.'}};
+function tipText(b){
+ const d=b.dataset;
+ if(TIP.id[b.id])return TIP.id[b.id];
+ if(d.body)return TIP.body[d.body];
+ if(d.mode)return val(TIP.mode[d.mode]);
+ if(d.esh)return TIP.esh[d.esh];
+ if(d.wb)return TIP.wb[d.wb];
+ if(d.act)return val(TIP.act[d.act])||null;
+ return null;
+}
+const btip=document.createElement('div');btip.className='btip';btip.id='btip';btip.setAttribute('role','tooltip');btip.hidden=true;document.body.append(btip);
+let tipB=null,tipWait=0,tipShut=-1e9,quiet=null,holdB=null,holdT=0,heldB=null,heldUntil=0;
+const btnAt=e=>e.target.closest?e.target.closest('button'):null;
+// Above the button, or below it when there is no room above; always inside the window.
+function openTip(b){
+ clearTimeout(tipWait);const t=b.isConnected&&b.getClientRects().length&&tipText(b);if(!t){closeTip();return;}
+ tipB=b;btip.textContent=t;btip.style.left=btip.style.top='0';btip.hidden=false;
+ const r=b.getBoundingClientRect(),w=btip.offsetWidth,h=btip.offsetHeight,up=r.top-h-8;
+ btip.style.left=clamp(r.left+r.width/2-w/2,4,innerWidth-w-4)+'px';btip.style.top=(up>=4?up:r.bottom+8)+'px';
+}
+function closeTip(){clearTimeout(tipWait);if(!btip.hidden)tipShut=performance.now();btip.hidden=true;tipB=null;}
+const kbFocus=b=>b===document.activeElement&&b.matches(':focus-visible');
+document.addEventListener('pointerover',e=>{
+ if(e.pointerType==='touch')return;const b=btnAt(e);if(!b||b===quiet||(b===tipB&&!btip.hidden))return;
+ clearTimeout(tipWait);if(!btip.hidden||performance.now()-tipShut<500)openTip(b);else tipWait=setTimeout(()=>openTip(b),450);});
+document.addEventListener('pointerout',e=>{
+ if(e.pointerType==='touch')return;const b=btnAt(e);if(!b||b.contains(e.relatedTarget))return;
+ if(b===quiet)quiet=null;clearTimeout(tipWait);if(b===tipB&&!kbFocus(b))closeTip();});
+// a press closes the tip; the pressed button stays quiet until the pointer leaves it
+document.addEventListener('pointerdown',e=>{
+ closeTip();const b=btnAt(e);quiet=b;if(!b||e.pointerType!=='touch')return;
+ holdB=b;holdT=setTimeout(()=>{heldB=b;openTip(b);},500);},true);
+const endHold=()=>{clearTimeout(holdT);holdB=null;if(heldB){heldUntil=performance.now()+700;tipWait=setTimeout(closeTip,1500);}};
+document.addEventListener('pointerup',endHold,true);
+document.addEventListener('pointercancel',()=>{endHold();heldB=null;closeTip();},true);
+document.addEventListener('contextmenu',e=>{if(holdB||heldB)e.preventDefault();});
+document.addEventListener('click',e=>{
+ if(heldB){const b=heldB;heldB=null;if(performance.now()<heldUntil&&b.contains(e.target)){e.preventDefault();e.stopPropagation();}return;}
+ if(tipB)requestAnimationFrame(()=>{if(tipB)openTip(tipB);});},true); // a key press may change what the button does next
+document.addEventListener('focusin',e=>{
+ const b=btnAt(e),t=b&&tipText(b);if(!t)return;b.setAttribute('aria-describedby','btip');
+ if(b.matches(':focus-visible'))openTip(b);else if(btip.hidden)btip.textContent=t;});
+document.addEventListener('focusout',e=>{const b=btnAt(e);if(!b)return;b.removeAttribute('aria-describedby');if(b===tipB&&!b.matches(':hover'))closeTip();});
+// Escape closes an open tip and does nothing else, except in the photo viewer, where it closes the viewer too
+addEventListener('keydown',e=>{if(e.key!=='Escape'||btip.hidden)return;closeTip();if($('#lb').hidden){e.preventDefault();e.stopImmediatePropagation();}},true);
+addEventListener('scroll',closeTip,true);addEventListener('resize',closeTip);
 
 /* ---------- sizes ---------- */
 let vw=1,vh=1;
