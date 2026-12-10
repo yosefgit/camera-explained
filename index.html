@@ -208,6 +208,18 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
 input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--panel);border:3px solid var(--ink)}
 input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 .ev{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+/* shooting modes: four equal buttons across the panel */
+.xm{display:flex;width:100%}
+.xm button{flex:1 1 0;min-width:0;padding:0 6px}
+.xm b{font:700 18px/1 'Barlow Condensed',sans-serif;margin-right:2px}
+.xmd{margin:8px 0 10px;color:var(--mut);font-size:14px}
+/* a value the camera sets: a filled knob the user cannot drag, the label says so, and the value lights up as it changes */
+.ctl.cam input[type=range]{cursor:default}
+.ctl.cam input[type=range]::-webkit-slider-thumb{background:var(--ink)}
+.ctl.cam input[type=range]::-moz-range-thumb{background:var(--ink)}
+.by{font-weight:500;color:var(--mut)}
+.ctlh output.set{animation:camset 1.2s ease-out}
+@keyframes camset{0%,25%{color:var(--red)}}
 .ev strong{font:600 21px/1 'Barlow Condensed',sans-serif;white-space:nowrap}
 .ev strong.warn{color:light-dark(#b45309,#fbbf24)}
 .ev span{color:var(--mut);font-size:14px;flex:1 1 130px}
@@ -315,7 +327,10 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
   <div class="shoot"><button class="pri" id="shutter" type="button">Take photo</button><button id="afBtn" type="button">Autofocus</button></div>
   <div class="cap" aria-live="polite"><b id="capT">Ready</b><span id="capD"></span><button type="button" id="capB" hidden></button><div class="bar"><i id="capBar"></i></div></div>
  </div>
- <section class="sec"><h3>Exposure</h3><div class="ev"><strong id="evT">+0.0 EV</strong><span id="evD"></span><button id="fix" type="button">Match the meter</button></div><div id="ctlE"></div></section>
+ <section class="sec"><h3>Exposure</h3>
+  <div class="seg xm" role="group" aria-label="Shooting mode"><button type="button" data-xm="p" aria-pressed="false"><b>P</b> Program</button><button type="button" data-xm="a" aria-pressed="false"><b>A</b> Aperture</button><button type="button" data-xm="s" aria-pressed="false"><b>S</b> Shutter</button><button type="button" data-xm="m" aria-pressed="true"><b>M</b> Manual</button></div>
+  <p class="xmd" id="xmD"></p>
+  <div class="ev"><strong id="evT">+0.0 EV</strong><span id="evD"></span><button id="fix" type="button">Match the meter</button></div><div id="ctlE"></div></section>
  <section class="sec"><h3>Lens</h3><div class="chips wrap lensrow" id="lenses" role="group" aria-label="Lens"></div><p class="lensd" id="lensD"></p><div id="ctlL"></div></section>
  <section class="sec"><h3 id="hAim">Aim at</h3><div id="aim" role="group" aria-labelledby="hAim"></div></section>
  <section class="sec"><h3>Light</h3><div id="lctl"></div><div class="chips wrap" id="tods" role="group" aria-label="Time of day"></div><p class="lensd" id="lightD"></p></section>
@@ -381,8 +396,8 @@ const AP=[2.8,3.5,4,4.5,5.6,6.3,8,11,16,22,32];
 const SH=[30,15,8,4,2,1,1/2,1/4,1/8,1/15,1/30,1/60,1/125,1/250,1/500,1/1000,1/2000,1/4000];
 const ISO=[100,200,400,800,1600,3200,6400,12800];
 // body: 'd' DSLR or 'm' mirrorless. esh: the mirrorless camera uses its electronic shutter. tx, tz: where the tripod
-// stands, in metres from its home at the world's centre.
-const S={v:4,body:'d',esh:false,lens:'zoom',ap:6,sh:13,iso:0,fl:24,fd:7,af:true,mode:'vf',yaw:0,pitch:.1,afx:0,afy:0,rays:true,cut:true,tod:12,wb:'auto',play:false,tx:0,tz:0};
+// stands, in metres from its home at the world's centre. xm: the shooting mode, 'p', 'a', 's' or 'm' (see autoExpose).
+const S={v:4,body:'d',esh:false,xm:'m',lens:'zoom',ap:6,sh:13,iso:0,fl:24,fd:7,af:true,mode:'vf',yaw:0,pitch:.1,afx:0,afy:0,rays:true,cut:true,tod:12,wb:'auto',play:false,tx:0,tz:0};
 const OMEGA=1.2; // windmill sail speed, rad/s: sets how much a slow shutter smears it
 const LENS={
  wide:{label:'Wide 10–22',kind:'wide-angle',name:'Wide-angle zoom 10–22 mm f/3.5',def:10,home:'windmill',f:[10,22],ap:[3.5,3.5],maxN:22,minF:.24,dist:[.14,.03],
@@ -429,9 +444,10 @@ const hfov=()=>2*Math.atan(23.6/(2*S.fl))*180/Math.PI;
 const flToV=f=>{const l=L();return l.f[1]>l.f[0]?Math.log(f/l.f[0])/Math.log(l.f[1]/l.f[0])*100:0;}, vToFl=v=>{const l=L();return l.f[0]*Math.pow(l.f[1]/l.f[0],v/100);};
 const fdToV=d=>{const m=L().minF;return d>=60?100:clamp(Math.log(d/m)/Math.log(60/m)*100,0,99);}, vToFd=v=>{const m=L().minF;return v>=100?1000:m*Math.pow(60/m,v/100);};
 function dof(){const f=S.fl/1000,N=AP[S.ap],c=.000019,s=Math.min(S.fd,1e4),H=f*f/(N*c)+f;return[s*(H-f)/(H+s-2*f),s<H?s*(H-f)/(H-s):Infinity];}
+// The panel's sliders. cam: true while the camera sets the value itself, in its shooting mode (see autoExpose).
 const CTL={
- ap:{label:'Aperture',min:apMin,max:apMax,get:()=>S.ap,set:v=>{S.ap=v;},val:()=>'f/'+AP[S.ap],hint:()=>{const[n,f]=dof();return isFinite(f)&&f-n<.05?'Sharp zone only '+dTxt(f-n)+' deep':'Sharp from '+mTxt(n)+' to '+mTxt(f);}},
- sh:{label:'Shutter speed',max:SH.length-1,get:()=>S.sh,set:v=>{S.sh=v;},val:()=>shTxt(SH[S.sh])+' s',hint:()=>{const pr=afName===SUBJ.propeller.name,t=SH[S.sh];
+ ap:{label:'Aperture',min:apMin,max:apMax,cam:()=>S.xm==='s'||S.xm==='p',get:()=>S.ap,set:v=>{S.ap=v;},val:()=>'f/'+AP[S.ap],hint:()=>{const[n,f]=dof();return isFinite(f)&&f-n<.05?'Sharp zone only '+dTxt(f-n)+' deep':'Sharp from '+mTxt(n)+' to '+mTxt(f);}},
+ sh:{label:'Shutter speed',max:SH.length-1,cam:()=>S.xm==='a'||S.xm==='p',get:()=>S.sh,set:v=>{S.sh=v;},val:()=>shTxt(SH[S.sh])+' s',hint:()=>{const pr=afName===SUBJ.propeller.name,t=SH[S.sh];
   if(!pr&&afName!==SUBJ.windmill.name)return t<=1/500?'Freezes fast motion':t<=1/60?'Freezes most motion':t<=1/4?'Moving things blur':'Anything moving becomes a streak';
   const d=t*(pr?PROP_HZ*360:OMEGA*180/Math.PI);return d<1?'Freezes the '+(pr?'propeller':'windmill sails'):(pr?'The propeller turns ':'The sails turn ')+(d<360?Math.round(d)+'°':(d/360).toFixed(1)+' times')+' during the exposure';}},
  iso:{label:'ISO',max:7,get:()=>S.iso,set:v=>{S.iso=v;},val:()=>String(ISO[S.iso]),hint:()=>['Cleanest picture','Very clean','Clean','A little noise','Some noise','Clear noise','Strong noise','Very strong noise'][S.iso]},
@@ -439,7 +455,7 @@ const CTL={
  fl:{label:'Focal length',max:100,off:()=>L().f[0]===L().f[1],get:()=>Math.round(flToV(S.fl)),set:v=>{S.fl=vToFl(v);},val:()=>Math.round(S.fl)+' mm',hint:()=>L().f[1]>L().f[0]?Math.round(hfov())+'° wide, like '+Math.round(S.fl*1.5)+' mm on full frame':'Fixed focal length, '+Math.round(hfov())+'° wide'},
  fd:{label:'Focus distance',max:100,get:()=>Math.round(fdToV(S.fd)),set:v=>{S.fd=vToFd(v);S.af=false;afNear=false;},val:fdTxt,hint:()=>{const g=mag();return(S.af?(afNear?'Too close: this lens focuses from '+mTxt(L().minF):'Autofocus'+(afName?' on the '+afName.toLowerCase():'')):'Manual focus')+(L().macro?' · magnification '+(g>=.1?'1:'+(1/g).toFixed(1):'below 1:10'):'');}}
 };
-const row=(k,w)=>`<div class="ctl"><div class="ctlh"><label for="c${w}${k}">${CTL[k].label}</label><output data-o="${k}"></output></div><input type="range" id="c${w}${k}" data-k="${k}" min="0" max="${typeof CTL[k].max==='function'?CTL[k].max():CTL[k].max}" step="1"><small data-h="${k}"></small></div>`;
+const row=(k,w)=>`<div class="ctl"><div class="ctlh"><label for="c${w}${k}">${CTL[k].label}${CTL[k].cam?'<span class="by" hidden> · set by the camera</span>':''}</label><output data-o="${k}"></output></div><input type="range" id="c${w}${k}" data-k="${k}" min="0" max="${typeof CTL[k].max==='function'?CTL[k].max():CTL[k].max}" step="1"><small data-h="${k}"></small></div>`;
 
 /* ---------- renderer ---------- */
 const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
@@ -529,7 +545,7 @@ const ic=infoC.getContext('2d'), infoTex=new T.CanvasTexture(infoC);
 function drawInfo(){
  const g=ic,f='"Barlow Condensed",sans-serif';
  g.fillStyle='#0f1217';g.fillRect(0,0,480,320);
- g.fillStyle='#8f97a3';g.font='500 28px '+f;g.fillText('M',26,46);g.fillText(S.af?'AF one shot':'Manual focus',80,46);
+ g.fillStyle='#8f97a3';g.font='500 28px '+f;g.fillText(S.xm.toUpperCase(),26,46);g.fillText(S.af?'AF one shot':'Manual focus',80,46);
  g.strokeStyle='#8f97a3';g.lineWidth=3;g.strokeRect(404,24,46,24);g.fillRect(408,28,30,16);g.fillRect(450,31,4,10);
  g.fillStyle='#fff';g.font='600 84px '+f;g.fillText(shLcd(SH[S.sh]),26,142);g.fillText('F'+AP[S.ap].toFixed(1),262,142);
  g.font='600 44px '+f;g.fillText('ISO '+ISO[S.iso],26,206);g.fillText(Math.round(S.fl)+' mm',262,206);
@@ -2141,6 +2157,7 @@ function goTime(h){S.play=false;const id=++todId,a=S.tod,d=((h-a)%24+36)%24-12;r
  return tween(RM?0:1.2,e=>{if(id===todId){S.tod=((a+d*ease(e))%24+24)%24;updateLight();}}).then(()=>{if(id===todId){S.tod=h;updateLight();onSet();renderLightUI();}});}
 // The exposure setting you changed last (ap, sh or iso): balance() keeps it, so it does not undo your choice.
 let lastSet=null;
+const seq=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i); // a, a+1, … b
 const XN={sh:'shutter speed',ap:'aperture',iso:'ISO'},XV={sh:i=>shTxt(SH[i])+' s',ap:i=>'f/'+AP[i],iso:i=>String(ISO[i])};
 // Matches the meter to half a stop (the shutter has full stops), and says what it changed.
 // Keeping the shutter speed, it changes the aperture, then the ISO up to 3200, then above. Keeping the ISO, it changes
@@ -2148,9 +2165,9 @@ const XN={sh:'shutter speed',ap:'aperture',iso:'ISO'},XV={sh:i=>shTxt(SH[i])+' s
 // as fast as before (and 1/125 s); then it changes the shutter, then the ISO up to 3200, then the aperture, and only then
 // the ISO above 3200, where the noise gets strong. When the kept setting cannot reach the meter, it changes too.
 function balance(){
- const o={sh:S.sh,iso:S.iso,ap:S.ap},all=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i),isos=all(0,ISO.length-1),low=all(0,ISO.indexOf(3200)),aps=all(apMin(),apMax()),shs=all(0,SH.length-1);
+ const o={sh:S.sh,iso:S.iso,ap:S.ap},isos=seq(0,ISO.length-1),low=seq(0,ISO.indexOf(3200)),aps=seq(apMin(),apMax()),shs=seq(0,SH.length-1);
  const fit=(isos,aps,shs)=>{let b=null;for(const ap of aps)for(const iso of isos)for(const sh of shs){S.ap=ap;S.iso=iso;S.sh=sh;const d=Math.abs(ev()),c=(d>.51?1+d:.015*d)+.01*iso+.02*Math.abs(ap-o.ap);if(!b||c<b.c)b={c,d,sh,iso,ap};}S.sh=b.sh;S.iso=b.iso;S.ap=b.ap;return b.d<=.51;};
- const auto=()=>(o.iso>0&&fit(all(0,o.iso-1),[o.ap],shs.slice(Math.max(o.sh,SH.indexOf(1/125)))))||fit([o.iso],[o.ap],shs)||fit(low,[o.ap],shs)||fit(low,aps,shs)||fit(isos,aps,shs);
+ const auto=()=>(o.iso>0&&fit(seq(0,o.iso-1),[o.ap],shs.slice(Math.max(o.sh,SH.indexOf(1/125)))))||fit([o.iso],[o.ap],shs)||fit(low,[o.ap],shs)||fit(low,aps,shs)||fit(isos,aps,shs);
  const k=lastSet,ok=k==='sh'?fit(low,aps,[o.sh])||fit(isos,aps,[o.sh])||auto():k==='iso'?fit([o.iso],[o.ap],shs)||fit([o.iso],aps,shs)||auto():auto();
  onSet();toLive();
  const e=ev(),ch=['sh','ap','iso'].filter(x=>S[x]!==o[x]).map(x=>'the '+XN[x]+' from '+XV[x](o[x])+' to '+XV[x](S[x]));
@@ -2158,6 +2175,61 @@ function balance(){
  const kept=k==='ap'||k==='sh'||k==='iso'?(S[k]===o[k]?'Kept the '+XN[k]+' you set. ':'The '+XN[k]+' you set could not reach the meter, so it changed too. '):'';
  if(!ok)capSet(e<0?'Not enough light':'Too much light','The camera has reached its limit. The photo will be '+Math.abs(e).toFixed(1)+' stops too '+(e<0?'dark.':'bright.'),0);
  else capSet('Exposure matched',ch.length?kept+'Changed '+list+'.':'The settings already match the meter.',0);
+}
+// Shooting modes. In A the camera sets the shutter speed, in S the aperture, and in P both. The ISO is always the user's.
+const XM={p:{name:'Program',d:'The camera sets the aperture and the shutter speed. It keeps the shutter fast enough to hold the camera steady by hand: 1/60 s, or faster with a long lens.'},
+ a:{name:'Aperture priority',d:'You set the aperture. The camera sets the shutter speed to match the meter.'},
+ s:{name:'Shutter priority',d:'You set the shutter speed. The camera sets the aperture to match the meter.'},
+ m:{name:'Manual',d:'You set the aperture, the shutter speed and the ISO. The meter shows if the photo will be too dark or too bright.'}};
+// The camera's choice in A, S and P: the closest match to the meter that its steps allow, for the light of the moment.
+// P also prefers f/8, where lenses are sharp, and a shutter fast enough to hold by hand (1/60 s, or 1 over the
+// full-frame focal length for a long lens). Each stop of aperture away from f/8 costs half as much as each stop of
+// shutter slower than that, so in fading light P opens the aperture two stops before it slows the shutter one. Missing
+// the meter costs far more than either.
+// xEv: the light it last matched; the frame loop calls it again when the light changes.
+let xEv=NaN;
+function autoExpose(){
+ xEv=LIT.ev;if(S.xm==='m')return;
+ const aps=S.xm==='a'?[S.ap]:seq(apMin(),apMax()),shs=S.xm==='s'?[S.sh]:seq(0,SH.length-1),hand=Math.log2(Math.min(1/60,1/(1.5*S.fl)));
+ let b=null;
+ for(const ap of aps)for(const sh of shs){
+  S.ap=ap;S.sh=sh;const d=Math.abs(ev());
+  const c=(d>.51?100+100*d:.2*d)+(S.xm==='p'?.5*Math.abs(Math.log2(AP[ap]/8))+Math.max(0,Math.log2(SH[sh])-hand):0)-sh*1e-6; // a tie goes to the faster shutter
+  if(!b||c<b.c)b={c,ap,sh};
+ }
+ S.ap=b.ap;S.sh=b.sh;
+}
+// In A, S and P, when the camera cannot reach the meter: why, and what the user can change. '' when it can.
+function xNote(){
+ const e=ev(),m=S.xm;if(m==='m'||Math.abs(e)<=.51)return'';
+ const dk=e<0,f='f/'+AP[S.ap],t=shTxt(SH[S.sh])+'\u00a0s'; // "30 s" stays on one line
+ const why=m==='p'?`, even at ${f} and ${t}.`:m==='a'?(dk?`: the shutter cannot stay open longer than ${t}.`:`: the shutter cannot be faster than ${t}.`)
+  :(dk?`: the aperture is already wide open, at ${f}.`:`: the aperture cannot close further than ${f}.`);
+ const can=[m==='a'&&(dk?S.ap>apMin()&&'open the aperture':S.ap<apMax()&&'close the aperture'),
+  m==='s'&&(dk?S.sh>0&&'use a slower shutter speed':S.sh<SH.length-1&&'use a faster shutter speed'),
+  dk?S.iso<ISO.length-1&&'raise the ISO':S.iso>0&&'lower the ISO'].filter(Boolean).join(' or ');
+ return(dk?'Too dark':'Too bright')+why+' '+(can?can[0].toUpperCase()+can.slice(1)+'.':'This is the limit of the camera.');
+}
+// After a change by the user: says so in the status line when the camera can no longer reach the meter, and when it
+// can again. It speaks when that starts or ends, not again while it lasts. Returns true when it spoke.
+let xWas='';
+function xmTell(){
+ const n=xNote(),k=n?S.xm+(ev()<0?'-':'+'):'',was=xWas;xWas=k;
+ if(k&&k!==was){capSet(ev()<0?'Not enough light':'Too much light',n,0);return true;}
+ if(!k&&was){capSet('Exposure matched','The camera can match the meter again.',0);return true;}
+ return false;
+}
+// The status line says what the camera now sets, and to what.
+function setXm(m){
+ if(!XM[m]||m===S.xm)return;
+ S.xm=m;xWas='';onSet();renderXmUI();if(xmTell())return;
+ const f='f/'+AP[S.ap],t=shTxt(SH[S.sh])+'\u00a0s';
+ capSet(XM[m].name,{p:`The camera now sets the aperture and the shutter speed: ${f} and ${t}.`,a:`The camera now sets the shutter speed: ${t}.`,
+  s:`The camera now sets the aperture: ${f}.`,m:'You set the aperture, the shutter speed and the ISO yourself.'}[m],0);
+}
+function renderXmUI(){
+ document.querySelectorAll('[data-xm]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.xm===S.xm)));
+ $('#xmD').textContent=XM[S.xm].d;$('#fix').hidden=S.xm!=='m'; // in A, S and P the camera matches the meter itself
 }
 // numbered in tour order, which is the path of the light through the camera
 function renderParts(){$('#chips').innerHTML=parts().map((p,i)=>`<button type="button" data-part="${p.id}" aria-pressed="false"><span class="pn">${i+1}</span>${partVal(p,'name')}</button>`).join('');}
@@ -2210,18 +2282,20 @@ $('#lenses').innerHTML=lensChips();
 function renderLensUI(){document.querySelectorAll('[data-lens]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lens===(swapping||S.lens))));document.querySelectorAll('.aimg').forEach(g=>g.classList.toggle('on',g.dataset.lensg===(swapping||S.lens)));$('#lensD').textContent=L().name+'. '+L().text.split('. ')[0]+'.';}
 $('#pts').innerHTML=VFP.map(p=>`<i class="pt" style="left:${(p[0]+1)*50}%;top:${(1-p[1])*50}%"></i>`).join('');
 function sync(){
- document.querySelectorAll('input[data-k]').forEach(i=>{const c=CTL[i.dataset.k],mn=c.min?c.min():0,mx=typeof c.max==='function'?c.max():c.max;if(+i.min!==mn)i.min=mn;if(+i.max!==mx)i.max=mx;i.disabled=!!(c.off&&c.off());const v=c.get();if(+i.value!==v)i.value=v;
+ document.querySelectorAll('input[data-k]').forEach(i=>{const c=CTL[i.dataset.k],mn=c.min?c.min():0,mx=typeof c.max==='function'?c.max():c.max,cm=!!(c.cam&&c.cam());if(+i.min!==mn)i.min=mn;if(+i.max!==mx)i.max=mx;i.disabled=!!(c.off&&c.off())||cm;
+  const r=i.closest('.ctl'),by=r.querySelector('.by');r.classList.toggle('cam',cm);if(by)by.hidden=!cm;const v=c.get();if(+i.value!==v)i.value=v;
   const t=c.val();if(i.getAttribute('aria-valuetext')!==t)i.setAttribute('aria-valuetext',t);}); // read as "368 mm", not as the slider's step
- document.querySelectorAll('[data-o]').forEach(o=>{o.textContent=CTL[o.dataset.o].val();});
+ // a value the camera sets lights up as it changes, so you see what the camera did
+ document.querySelectorAll('[data-o]').forEach(o=>{const c=CTL[o.dataset.o],v=c.val();if(o.textContent===v)return;o.textContent=v;if(c.cam&&c.cam()){o.classList.remove('set');void o.offsetWidth;o.classList.add('set');}});
  document.querySelectorAll('[data-h]').forEach(o=>{o.textContent=CTL[o.dataset.h].hint();});
- const e=ev(),a=Math.abs(e);
+ const e=ev(),a=Math.abs(e),note=xNote(),dir=(e>0?'brighter':'darker')+' than the meter';
  $('#evT').textContent=(e<-.04?'−':'+')+a.toFixed(1)+' EV';
- $('#evD').textContent=a<.17?'Matches the meter':a.toFixed(1)+' stops '+(e>0?'brighter':'darker')+' than the meter';
+ $('#evD').textContent=note||(S.xm==='m'?(a<.17?'Matches the meter':a.toFixed(1)+' stops '+dir):a<.17?'Set by the camera to match the meter':a.toFixed(1)+' stops '+dir+', the closest step');
  const bad=a>=.7,xw=$('#xw');$('#evT').classList.toggle('warn',bad);xw.hidden=!bad;if(bad)xw.textContent=(e>0?'Too bright ':'Too dark ')+$('#evT').textContent;
  $('#roSh').textContent=shLcd(SH[S.sh]);$('#roAp').textContent='F'+AP[S.ap].toFixed(1);$('#roIso').textContent='ISO '+ISO[S.iso];$('#roAf').textContent=S.af?'AF':'MF';
  $('#roNd').style.left=((clamp(e,-3,3)+3)/6*100)+'%';
 }
-function onSet(){clampSettings();sync();drawInfo();if(dmode==='result')toLive();}
+function onSet(){clampSettings();autoExpose();sync();drawInfo();if(dmode==='result')toLive();}
 // The part card: the intro, or one part with a short action. A part's setting is not repeated on the card: "Try it"
 // takes you to its slider in the panel, so you learn where it lives.
 function renderCard(){
@@ -2246,7 +2320,8 @@ function pPage(d){pRow.scrollBy({left:d*pRow.clientWidth*.75,behavior:RM?'auto':
 // brings the selected part to the middle of the row
 function pShowSel(smooth){const b=pRow.querySelector('[aria-pressed="true"]');if(b)pRow.scrollTo({left:b.offsetLeft-pRow.offsetLeft-(pRow.clientWidth-b.offsetWidth)/2,behavior:smooth&&!RM?'smooth':'auto'});}
 // Brings a setting's slider in the panel into view, focuses it and makes it glow for a moment.
-function goCtl(k){const i=$('#cp'+k),c=i.closest('.ctl');c.scrollIntoView({block:'nearest',behavior:RM?'auto':'smooth'});i.focus({preventScroll:true});c.classList.remove('flash');void c.offsetWidth;c.classList.add('flash');}
+// Try it on a value the camera sets: switch to the mode where the user sets it (A for the aperture, S for the shutter).
+function goCtl(k){if(CTL[k].cam&&CTL[k].cam())setXm(k==='ap'?'a':'s');const i=$('#cp'+k),c=i.closest('.ctl');c.scrollIntoView({block:'nearest',behavior:RM?'auto':'smooth'});i.focus({preventScroll:true});c.classList.remove('flash');void c.offsetWidth;c.classList.add('flash');}
 // While the card covers the middle of the 3D view, the picture shifts right by half the card's width, so the camera
 // sits in the middle of the free space.
 let shiftT=0,shiftC=0;
@@ -2664,8 +2739,11 @@ $('#lbCopy').onclick=()=>{
 
 /* ---------- events ---------- */
 document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k||!CTL[k])return;const a0=S.ap;CTL[k].set(+e.target.value);onSet();
- if(k in XN){lastSet=k;if(ovf())ovfNote();}
- else if(k==='fl'&&S.ap!==a0)capSet('Aperture now f/'+AP[S.ap],'At '+Math.round(S.fl)+' mm this lens opens only to f/'+AP[S.ap]+'. Less light gets in, so the picture gets darker.',0);});
+ if(k in XN)lastSet=k;
+ if(xmTell())return; // the camera can no longer reach the meter
+ if(k in XN){if(ovf())ovfNote();}
+ // zooming in narrows the widest aperture; in S and P the camera sets the aperture anyway
+ else if(k==='fl'&&S.ap!==a0&&!CTL.ap.cam())capSet('Aperture now f/'+AP[S.ap],'At '+Math.round(S.fl)+' mm this lens opens only to f/'+AP[S.ap]+'. Less light gets in, so '+(S.xm==='a'?'the camera picks a slower shutter speed.':'the picture gets darker.'),0);});
 // The optical viewfinder shows the scene as the eye sees it, so exposure and colour changes do not show in it.
 const ovfNote=()=>capSet('Not shown in the viewfinder','The optical viewfinder shows the scene as your eye sees it. The rear screen shows the exposure and the colours of the photo.',0,['Use the rear screen',()=>setMode('lv')]);
 $('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-part]');if(b)selectPart(b.dataset.part);});
@@ -2692,6 +2770,7 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
 document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
 document.querySelectorAll('[data-body]').forEach(b=>b.addEventListener('click',()=>setBody(b.dataset.body)));
 document.querySelectorAll('[data-esh]').forEach(b=>b.addEventListener('click',()=>setEsh(b.dataset.esh==='1')));
+document.querySelectorAll('[data-xm]').forEach(b=>b.addEventListener('click',()=>setXm(b.dataset.xm)));
 $('#tCut').onclick=()=>setCut(!S.cut);
 $('#tRays').onclick=()=>setRays(!S.rays);
 $('#tMove').onclick=()=>setMoveMode(!moveMode);
@@ -2714,7 +2793,7 @@ for(const k of['fly','less','slow','tips'])$('#p'+k[0].toUpperCase()+k.slice(1))
 document.querySelectorAll('[data-th]').forEach(b=>b.addEventListener('click',()=>setPref('theme',b.dataset.th)));
 RM_DEV.addEventListener('change',applyPrefs); // Less motion follows the device setting until it is set here
 $('#fix').onclick=balance;
-$('#tods').addEventListener('click',e=>{const b=e.target.closest('[data-tod]');if(b)goTime(TODS[b.dataset.tod][1]);});
+$('#tods').addEventListener('click',e=>{const b=e.target.closest('[data-tod]');if(b)goTime(TODS[b.dataset.tod][1]).then(xmTell);});
 $('#play').onclick=()=>{S.play=!S.play;todId++;renderLightUI();};
 $('#wbs').addEventListener('click',e=>{const b=e.target.closest('[data-wb]');if(b){S.wb=b.dataset.wb;renderLightUI();onSet();if(ovf())ovfNote();}});
 $('#resView').onclick=()=>openLB(0);
@@ -2790,6 +2869,8 @@ const TIP={
  body:{d:'Show a camera with a mirror and an optical viewfinder.',m:'Show a camera with no mirror. The sensor feeds a small screen in the viewfinder.'},
  mode:{vf:()=>ML()?'See the live picture on the small screen in the viewfinder.':'Look through the optical viewfinder, by way of the mirror.',
   lv:()=>ML()?'See the live picture on the rear screen.':'Lift the mirror and see the live picture on the rear screen. This is called live view.'},
+ xm:{p:'Program: the camera sets the aperture and the shutter speed.',a:'Aperture priority: you set the aperture, and the camera sets the shutter speed.',
+  s:'Shutter priority: you set the shutter speed, and the camera sets the aperture.',m:'Manual: you set the aperture, the shutter speed and the ISO.'},
  esh:{0:'Use the two shutter curtains. Fast motion stays straight.',1:'Use the silent electronic shutter. Fast motion can lean.'},
  wb:{auto:'Let the camera correct the colour of the light.',day:'Set the colours for the midday sun.',shade:'Make the colours warmer, for shade, cloud or blue hour.',tung:'Make the colours cooler, for warm lamp light.'},
  // the action button on a part's card, by part
@@ -2802,6 +2883,7 @@ function tipText(b){
  if(d.body)return TIP.body[d.body];
  if(d.mode)return val(TIP.mode[d.mode]);
  if(d.esh)return TIP.esh[d.esh];
+ if(d.xm)return TIP.xm[d.xm];
  if(d.wb)return TIP.wb[d.wb];
  if(d.act)return val(TIP.act[d.act])||null;
  return null;
@@ -2907,6 +2989,7 @@ function loop(now){
  const dt=clamp((now-last)/1000,0,.05),ts=now/1000;last=now;wt+=dt; // the first frame's time stamp can be older than last
  if(S.play){S.tod=(S.tod+dt*.25)%24;updateLight();} // a whole day in 96 s
  updateEnv(now);
+ if(!busy&&LIT.ev!==xEv)autoExpose(); // in A, S and P the camera follows the light; during a photo it stays as it was
  if(S.tod!==uiTod&&now-uiAt>200){uiTod=S.tod;uiAt=now;sync();drawInfo();renderLightUI();}
  for(const t of tweens){const p=Math.min(1,(now-t.t0)/t.d);t.fn(p);if(p>=1){tweens.delete(t);t.res();}}
  setWorld(wt);
@@ -2994,7 +3077,7 @@ function boot(data){
   // saved before lenses could change: the f-stop list was shorter, and only the zoom existed
   if(!(s.v>=2)){const n=[2.8,3.5,4,5.6,8,11,16,22][s.ap];s.ap=n?AP.indexOf(n):6;s.lens='zoom';}
   if(!(s.v>=4))s.sh=(+s.sh||0)+5; // five longer shutter times (2 s to 30 s) came in front of the list
-  if(!BODY[s.body])s.body='d';s.esh=!!s.esh;if(!LENS[s.lens])s.lens='zoom';if(!WB[s.wb])s.wb='auto';if(!(s.tod>=0&&s.tod<24))s.tod=12;if(!Number.isFinite(s.tx)||!Number.isFinite(s.tz))s.tx=s.tz=0;s.v=4;
+  if(!BODY[s.body])s.body='d';if(!XM[s.xm])s.xm='m';s.esh=!!s.esh;if(!LENS[s.lens])s.lens='zoom';if(!WB[s.wb])s.wb='auto';if(!(s.tod>=0&&s.tod<24))s.tod=12;if(!Number.isFinite(s.tx)||!Number.isFinite(s.tz))s.tx=s.tz=0;s.v=4;
   if('slow' in s){if(!data.pref&&typeof s.slow==='boolean')PREF.slow=s.slow;delete s.slow;} // the photo pace, kept in S before it was a page setting
   Object.assign(S,s);
  }
@@ -3003,7 +3086,7 @@ function boot(data){
  if(Array.isArray(data.photos))photos=data.photos.filter(p=>p&&typeof p.url==='string'&&p.url.startsWith('data:image/')&&p.meta&&p.hist);
  shotNo=1+photos.reduce((m,p)=>Math.max(m,parseInt(String(p.name).slice(4),10)||0),0);
  if(data.S){aimYaw=S.yaw;aimPitch=S.pitch;}else aimAt(SUBJ.windmill.p,true,'windmill');
- takePrefs(data.pref);applyPrefs();
+ takePrefs(data.pref);applyPrefs();renderXmUI();
  setMode(S.mode,true);setCut(S.cut);setRays(S.rays);
  renderStrip();renderCard();onSet();capSet('Ready',READY,0);
  if(document.fonts)document.fonts.ready.then(drawInfo);
