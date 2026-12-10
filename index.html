@@ -218,6 +218,9 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 .skip{position:absolute;left:8px;top:-80px;z-index:40;padding:10px 14px;border-radius:8px;background:var(--ink);color:var(--bg);font-weight:600;text-decoration:none}
 .skip:focus{top:8px}
 .err{position:absolute;left:20px;right:20px;top:45%;text-align:center;color:var(--mut)}
+/* shown until the first frame. No animation: while the shaders compile, a turning spinner made them about three times slower. */
+.load{position:absolute;left:20px;right:20px;top:45%;margin:0;text-align:center;color:var(--mut)}
+.boot .card,.boot .legend{visibility:hidden} /* they describe the scene, so they come with it */
 /* On a phone the panel is below the 3D view, so a bar at the bottom of the screen holds Take photo and the step being
    shown: you can watch the photo being taken in 3D. It hides while the panel's own Take photo is on screen. */
 .sbar{display:none}
@@ -261,9 +264,9 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 </head>
 <body>
 <a class="skip" href="#shutter">Skip to Take photo</a>
-<main class="app vf" id="app">
+<main class="app vf boot" id="app">
 <section class="stage" aria-label="3D camera model">
- <div class="view" id="view"></div>
+ <div class="view" id="view"><p class="load" id="load" role="status">Loading the 3D scene…</p></div>
  <header class="top">
   <div class="ttl"><h1 id="hT">How a DSLR works</h1><p class="hint">Drag to turn the scene, scroll to zoom<span class="kb">, and use W A S D to move</span>. Click any part of the camera, or click the little world to aim at it.</p><p class="hint touch">Drag to turn, pinch to zoom. Tap a part of the camera, or tap the world to aim at it.</p>
    <div class="seg" role="group" aria-label="Camera type"><button type="button" data-body="d" aria-pressed="true">DSLR</button><button type="button" data-body="m" aria-pressed="false">Mirrorless</button></div></div>
@@ -326,8 +329,10 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 const $=s=>document.querySelector(s);
 const T=window.THREE;
 const fail=m=>{const v=$('#view');v.textContent='';const p=document.createElement('p');p.className='err';p.textContent=m;v.append(p);};
+// Runs fn after the next paint. The start-up work blocks the page for a while, so the page and its loading note show first.
+const afterPaint=fn=>requestAnimationFrame(()=>setTimeout(fn));
 if(!T||!T.OrbitControls) fail('The 3D library did not load. Check the connection and reload the page.');
-else{try{main();}catch(e){console.error(e);fail('This browser could not start the 3D view. It needs WebGL.');}}
+else afterPaint(()=>{try{main();}catch(e){console.error(e);fail('This browser could not start the 3D view. It needs WebGL.');}});
 
 function main(){
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2645,6 +2650,14 @@ addEventListener('keydown',e=>{
 });
 
 addEventListener('keyup',e=>walkKeys.delete(e.code));
+// Runs fn once the user has left the page alone for a moment: no pointer, wheel or key input for quiet ms, and no photo,
+// body change, drag or walk going on. For work that freezes the page briefly, so the freeze does not land on a drag.
+let lastInput=0;
+for(const k of['pointerdown','pointermove','wheel','keydown'])addEventListener(k,()=>{lastInput=performance.now();},{capture:true,passive:true});
+function whenIdle(fn,quiet=1500){
+ const tick=()=>{const w=quiet-(performance.now()-lastInput);if(w>0||busy||swapping||orbiting||walkKeys.size)setTimeout(tick,Math.max(250,w));else fn();};
+ setTimeout(tick,quiet);
+}
 // A row of buttons is one Tab stop: the pressed button, or the first. The arrow keys, Home and End move inside it.
 function rove(g){
  const sync=()=>{const bs=[...g.querySelectorAll('button')],on=bs.find(b=>b.getAttribute('aria-pressed')==='true')||bs[0];bs.forEach(b=>{b.tabIndex=b===on?0:-1;});};
@@ -2798,7 +2811,7 @@ function copyToDisplay(){
  dctx.drawImage(gl,0,gl.height-dh,dw,dh,0,0,disp.width,disp.height); // same task as the draw, so the buffer is still there
  renderer.setViewport(0,0,vw,vh);
 }
-let last=performance.now(),uiTod=-1,uiAt=0;
+let last=performance.now(),uiTod=-1,uiAt=0,loadEl=$('#load');
 function loop(now){
  requestAnimationFrame(loop);
  const dt=clamp((now-last)/1000,0,.05),ts=now/1000;last=now;wt+=dt; // the first frame's time stamp can be older than last
@@ -2845,9 +2858,45 @@ function loop(now){
  renderLive();
  if(dmode==='live'){if(dispVis)copyToDisplay();}else drawDev();
  applyLight(true);renderer.setRenderTarget(null);renderer.setViewport(0,0,vw,vh);renderer.render(scene,cam);
+ if(loadEl){loadEl.remove();loadEl=null;$('#app').classList.remove('boot');}
 }
 
 /* ---------- start ---------- */
+// Starts every shader program compiling before the first frame, and calls done once the driver has finished them.
+// three.js r147 reads a program's uniforms as soon as it creates it (getProgram calls program.getUniforms), and that
+// read waits until the program is compiled. So the page's 40-odd programs compiled one after another inside the first
+// frame, which froze the page. Here that first read is stopped, so all the compiles are queued at once and the driver
+// can run them in parallel (KHR_parallel_shader_compile): on a first visit they took about half as long. A material
+// whose read was stopped is finished on its first draw in the normal way. The shadow passes and the materials the
+// cut-away clips still get their programs on the first frame: three.js makes those only while it draws.
+function warmShaders(done){
+ const gl=renderer.getContext(),ext=gl.getExtension('KHR_parallel_shader_compile');
+ if(!ext){done();return;} // without it the programs would compile one at a time anyway
+ const gpp=gl.getProgramParameter,STOP={},sides=new Map(),q0=quad.material;
+ scene.traverse(o=>{for(const m of[].concat(o.material||[]))sides.set(m,m.side);}); // compile() flips double-sided transparent ones
+ const skipStops=s=>{s.traverse=function(cb){T.Object3D.prototype.traverse.call(this,o=>{try{cb(o);}catch(e){if(e!==STOP)throw e;}});};};
+ renderer.debug.checkShaderErrors=false; // its check would wait for each program as well
+ gl.getProgramParameter=function(p,k){if(k===gl.ACTIVE_UNIFORMS)throw STOP;return gpp.call(this,p,k);};
+ try{
+  skipStops(scene);skipStops(qScene);
+  renderer.compile(scene,cam);renderer.compile(scene,dslrCam);
+  for(const m of[postLive,postCap,copyM]){quad.material=m;renderer.compile(qScene,qCam);}
+ }catch(e){console.error(e);}
+ finally{delete gl.getProgramParameter;delete scene.traverse;delete qScene.traverse;quad.material=q0;sides.forEach((s,m)=>{m.side=s;});renderer.debug.checkShaderErrors=true;}
+ const ps=renderer.info.programs.slice(),t0=performance.now();
+ // Asking whether a program is finished waits until the GPU process has worked through every queued compile, which
+ // would freeze the page again. A fence's status is updated between tasks without waiting, so it is checked first.
+ const fence=gl.fenceSync?gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0):null;gl.flush();
+ const poll=()=>{
+  const late=performance.now()-t0>5000; // a driver that never reports them finished: the first frame then waits for them
+  if(!late&&fence&&gl.getSyncParameter(fence,gl.SYNC_STATUS)!==gl.SIGNALED){requestAnimationFrame(poll);return;}
+  if(!late&&!ps.every(p=>gpp.call(gl,p.program,ext.COMPLETION_STATUS_KHR))){requestAnimationFrame(poll);return;}
+  if(fence)gl.deleteSync(fence);
+  for(const p of ps)if(!gpp.call(gl,p.program,gl.LINK_STATUS))console.error('THREE.WebGLProgram: shader error in '+p.name,gl.getProgramInfoLog(p.program));
+  done();
+ };
+ poll();
+}
 function boot(data){
  data=data||{};
  if(data.S&&typeof data.S==='object'){
@@ -2866,8 +2915,8 @@ function boot(data){
  setMode(S.mode,true);setCut(S.cut);setRays(S.rays);$('#slow').checked=S.slow;
  renderStrip();renderCard();onSet();capSet('Ready',READY,0);
  if(document.fonts)document.fonts.ready.then(drawInfo);
- requestAnimationFrame(loop);
- setTimeout(()=>{if(!data.S)doAF(0);if(!photos.length)setTimeout(sampleShot,250);},350);
+ // after a paint, so the filled-in panel shows while the shaders compile
+ afterPaint(()=>warmShaders(()=>{requestAnimationFrame(loop);setTimeout(()=>{if(!data.S)doAF(0);if(!photos.length)whenIdle(sampleShot);},350);}));
 }
 window.claude?.hot?.snapshot?.(()=>({S:{...S},photos:photos.map(p=>({name:p.name,url:p.url,kb:p.kb,w:p.w,h:p.h,meta:p.meta,hist:p.hist,sample:!!p.sample}))}));
 if(window.claude?.hot?.ready)window.claude.hot.ready(boot);else boot(window.claude?.hot?.data??{});
