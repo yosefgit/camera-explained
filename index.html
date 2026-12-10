@@ -23,12 +23,13 @@
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow:hidden}
 h1,h2,h3{font-family:'Barlow Condensed',Barlow,sans-serif;font-weight:600;line-height:1.05;letter-spacing:-.01em;margin:0}
-h1{font-size:clamp(32px,3.2vw,46px);font-weight:700}
+h1{font-size:clamp(30px,2.7vw,40px);font-weight:700}
 h2{font-size:28px}
 h3{font-size:20px;margin-bottom:8px}
 button{font:600 15px/1.1 Barlow,system-ui,sans-serif;color:var(--ink);background:var(--chip);border:1px solid var(--line);border-radius:999px;min-height:44px;padding:0 16px;cursor:pointer;touch-action:manipulation}
 button:hover{border-color:var(--mut)}
-button:disabled{opacity:.45;cursor:default}
+button:disabled,button[aria-disabled=true]{opacity:.45;cursor:default}
+.pri[aria-disabled=true]:hover{background:var(--red);border-color:var(--red)}
 button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 .pri{background:var(--red);border-color:var(--red);color:#fff}
@@ -39,18 +40,51 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .view{position:absolute;inset:0;cursor:grab}
 @media (pointer:coarse){.kb{display:none}} /* a phone or tablet has no keys to move with */
 .view canvas{display:block;width:100%;height:100%}
-.top{position:absolute;top:16px;left:16px;right:16px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
+.top{position:absolute;top:16px;left:16px;right:16px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
 .top>*{pointer-events:auto}
-.ttl{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 16px 14px}
+.ttl{flex:0 1 340px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 16px 14px} /* a fixed width, so a longer title wraps instead of pushing the buttons away */
 .ttl p{margin:6px 0 0;max-width:38ch;color:var(--mut);font-size:15px}
+.hint.touch{display:none}
+@media (pointer:coarse),(max-width:600px){.hint{display:none}.hint.touch{display:block}}
 .ttl .seg{margin-top:10px}
-.tools{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+/* the buttons wrap in their own corner, right-aligned, so they never move under the title or the card */
+.tools{flex:1 1 0;display:flex;flex-wrap:wrap;justify-content:flex-end;align-content:flex-start;gap:8px}
+.tgrp{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.tools button{background:var(--panel)}
 .seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:999px;background:var(--panel)}
 .seg button{border:0;background:none;min-height:40px;padding:0 14px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.tools>.tog{background:var(--panel)}
-.tools>.tog[aria-pressed=true]{background:var(--ink)}
-.card{position:absolute;left:16px;bottom:16px;width:min(410px,calc(100% - 32px));max-height:calc(100% - 150px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 18px 16px;box-shadow:0 2px 10px rgb(0 0 0/.08)}
+/* a switch on the buttons that stay on or off; the view moves next to them are plain buttons */
+.tog{position:relative;padding-left:48px}
+.tog::before{content:'';position:absolute;left:14px;top:50%;width:26px;height:16px;margin-top:-8px;border-radius:8px;background:var(--line);transition:background .15s}
+.tog::after{content:'';position:absolute;left:17px;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;background:var(--mut);transition:transform .15s,background .15s}
+.tog[aria-pressed=true]{background:var(--panel);border-color:var(--line);color:var(--ink)}
+.tog[aria-pressed=true]::before{background:var(--ink)}
+.tog[aria-pressed=true]::after{background:var(--bg);transform:translateX(10px)}
+/* The card never reaches the title box (--toph: its bottom edge, set by script); a long text scrolls inside it. */
+.card{position:absolute;left:16px;bottom:16px;width:min(410px,calc(100% - 32px));max-height:calc(100% - var(--toph,150px) - 28px);display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 18px 14px;box-shadow:0 2px 10px rgb(0 0 0/.08)}
+.cbody{overflow:auto;min-height:0;margin-right:-8px;padding-right:8px}
+.card h2{padding-right:36px}
+.cx{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:40px;min-height:40px;padding:0;background:none;border-color:transparent;color:var(--mut)}
+.cx:hover{background:var(--chip);border-color:transparent;color:var(--ink)}
+/* The parts list is one row that slides: the arrows page through it, the wheel and a mouse drag slide it, a finger
+   swipes it, and the arrow keys move along it. The ends fade while there is more to see. The arrows are not Tab stops:
+   the keys already move along the row. */
+.plist{display:flex;align-items:center;gap:2px;margin:12px -10px 0;padding-top:8px;border-top:1px solid var(--line)}
+.plist .chips{flex:1 1 auto;margin:0;padding:4px 2px 6px;scroll-padding-inline:2px;scroll-snap-type:x proximity;user-select:none;-webkit-user-select:none}
+.plist .chips.drag{scroll-snap-type:none;cursor:grabbing}
+.plist .chips button{min-height:36px;padding:0 11px;scroll-snap-align:start}
+.pn{margin-right:6px;font-size:12px;font-weight:500;opacity:.5;font-variant-numeric:tabular-nums}
+.plist .chips.fl{-webkit-mask-image:linear-gradient(90deg,transparent,#000 28px);mask-image:linear-gradient(90deg,transparent,#000 28px)}
+.plist .chips.fr{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+.plist .chips.fl.fr{-webkit-mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
+.pscr{flex:none;display:grid;place-items:center;width:30px;min-height:36px;padding:0;background:none;border-color:transparent}
+.pscr:hover{background:var(--chip);border-color:transparent}
+.pscr:disabled{opacity:.2}
+.cpill{position:absolute;left:16px;bottom:16px;background:var(--panel);box-shadow:0 2px 10px rgb(0 0 0/.08)}
+.panel .ctl{scroll-margin-top:calc(var(--cbh,0px) + 8px);border-radius:8px}
+.ctl.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%,35%{background:color-mix(in srgb,var(--red) 13%,transparent);box-shadow:0 0 0 6px color-mix(in srgb,var(--red) 13%,transparent)}}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 4px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
 .chips button{flex:none;min-height:40px;padding:0 12px;font-size:14px}
@@ -59,7 +93,7 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .lensrow{display:grid;grid-template-columns:repeat(4,1fr)}
 .lensrow button{--t:var(--chip);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:1px;min-height:0;padding:7px 4px 8px;border-radius:12px}
 .lensrow button[aria-pressed=true]{--t:var(--ink)}
-.lensrow small{margin:0}
+.lensrow small{margin:0;font-size:13px}
 /* lens and camera icons: rubber at full ink, the body a little lighter, the white telephoto barrel lightest; --t is the
    colour behind the icon */
 .lensrow .lic{display:block;margin-bottom:5px}
@@ -76,16 +110,19 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .aimh{margin:0 0 3px 2px;color:var(--mut);font-size:13px;font-weight:600}
 .aimg.on .aimh{color:var(--ink)}
 .aimg.on .aimh::after{content:' · on the camera';color:var(--mut);font-weight:500}
-#cCtl>.chips{margin-bottom:6px}
-.card .chips{margin:0 -4px 8px}
 .card .role{margin:4px 0 8px;color:var(--mut);font-weight:500}
 .card p{margin:0 0 10px}
-#cCtl>button{margin-top:4px}
+#cCtl{display:flex;flex-wrap:wrap;gap:8px}
+#cCtl:not(:empty){margin-top:4px}
 .nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
-.nav span{color:var(--mut);font-size:14px;white-space:nowrap}
+#pAll{flex:0 1 auto;margin:0 auto;padding:0 12px;background:none;border-color:transparent;color:var(--mut);font-weight:500;font-size:14px}
+#pAll:hover,#pAll[aria-expanded=true]{color:var(--ink);background:var(--chip)}
+#pAll::after{content:'';display:inline-block;width:6px;height:6px;margin:0 0 3px 8px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(225deg)}
+#pAll[aria-expanded=true]::after{transform:rotate(45deg);margin-bottom:5px}
 .legend{position:absolute;right:16px;bottom:16px;display:flex;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:14px;color:var(--mut);pointer-events:none}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:6px}
 .tip{position:absolute;z-index:3;pointer-events:none;background:var(--ink);color:var(--bg);font:600 14px/1 Barlow,sans-serif;padding:7px 10px;border-radius:6px;white-space:nowrap;transform:translate(14px,-140%)}
+.tip.l{transform:translate(calc(-100% - 14px),-140%)} /* to the left of the pointer near the right edge */
 .btip{position:fixed;z-index:30;max-width:min(280px,calc(100vw - 8px));pointer-events:none;background:var(--ink);color:var(--bg);font:500 14px/1.35 Barlow,sans-serif;padding:7px 10px;border-radius:6px;box-shadow:0 0 0 1px var(--line),0 2px 8px rgb(0 0 0/.18);animation:btipIn .1s ease-out} /* the ring keeps its edge on the dark night stage */
 .lb:not([hidden])~.btip{background:#f2f2ef;color:#121314} /* light on the dark photo viewer */
 @keyframes btipIn{from{opacity:0;transform:translateY(3px)}}
@@ -99,11 +136,14 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .vf .hud::after{content:'';position:absolute;inset:0;border-radius:16px;box-shadow:inset 0 0 34px 8px rgb(0 0 0/.7)}
 .pt,.afb{position:absolute;width:6%;aspect-ratio:1;transform:translate(-50%,-50%);border:1.5px solid rgb(255 255 255/.4);border-radius:2px}
 .afb{width:8%;border:2px solid #fff;box-shadow:0 0 0 1px rgb(0 0 0/.35)}
-.afb.ok{border-color:var(--red)}
+.afb.ok{border-color:#34c759}
 .lv .pt,.ml .pt,.dev .pt,.dev .afb{display:none}
 .badge{position:absolute;left:10px;top:10px;background:rgb(0 0 0/.55);color:#fff;font:600 14px/1 'Barlow Condensed',sans-serif;padding:5px 8px;border-radius:4px;display:none}
 .lv .badge,.ml .badge{display:block}
 .dev .badge{display:none}
+/* the exposure warning, where you look before you press: also in the optical viewfinder, which cannot show it */
+.xw{position:absolute;right:10px;top:10px;background:#f5a524;color:#111;font:600 14px/1 'Barlow Condensed',sans-serif;padding:5px 8px;border-radius:4px}
+.dev .xw{display:none}
 .dmsg{position:absolute;left:0;right:0;top:46%;text-align:center;color:#d8d8d8;font-size:15px}
 .res{position:absolute;left:10px;right:10px;bottom:10px;display:flex;gap:8px;justify-content:center;pointer-events:auto}
 .res[hidden]{display:none}
@@ -112,10 +152,13 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .readout{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding:8px 12px;border-radius:8px;background:#050505;color:#8dfc7d;font:600 18px/1 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .lv .readout,.ml .readout{color:#fff;background:#1d1e21}
 .meter{position:relative;flex:0 0 96px;height:14px;background:linear-gradient(currentColor,currentColor) 50% 0/2px 14px no-repeat,repeating-linear-gradient(90deg,currentColor 0 1px,transparent 1px 15.83px) 0 100%/100% 6px no-repeat}
+.mtr{display:flex;align-items:center;gap:5px}
+.mtr i{font-style:normal;font-size:15px;opacity:.75}
 .meter b{position:absolute;top:0;width:4px;height:8px;background:currentColor;transform:translateX(-50%)}
-.cap{min-height:70px}
+.cap{min-height:84px} /* room for a title and two lines, so the boxes below rarely move */
 .cap b{display:block;font:600 19px/1.2 'Barlow Condensed',sans-serif}
 .cap span{display:block;color:var(--mut);font-size:15px}
+#capB{margin-top:8px;min-height:36px;padding:0 14px;font-size:14px}
 .bar{height:3px;background:var(--line);border-radius:2px;margin-top:8px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--red);transition:width .25s}
 .shoot{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -123,6 +166,18 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .chk{display:flex;align-items:center;gap:8px;font-size:15px;min-height:44px;cursor:pointer}
 .chk input{width:20px;height:20px;accent-color:var(--red)}
 .sec{border-top:1px solid var(--line);padding-top:12px}
+/* The camera back stays at the top of the panel while the settings scroll under it, so a setting and its effect on
+   the picture are on screen together. */
+.camback{position:sticky;top:-16px;z-index:2;display:flex;flex-direction:column;gap:12px;margin:-16px -18px 0;padding:16px 18px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.camback+.sec{border-top:0;padding-top:0}
+.more>summary{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin-top:-6px;cursor:pointer;list-style:none}
+.more>summary::-webkit-details-marker{display:none}
+.more>summary h3{margin:0}
+.more>summary::after{content:'';width:9px;height:9px;margin-right:6px;border:solid var(--mut);border-width:0 2px 2px 0;transform:rotate(45deg) translateY(-3px);transition:transform .15s}
+.more[open]>summary::after{transform:rotate(225deg) translate(-2px,-2px)}
+.more>summary:focus-visible{outline:2px solid var(--red);outline-offset:2px;border-radius:4px}
+.more>.ctl:first-of-type{margin-top:2px}
+#aim .off{opacity:.55}
 .ctl{margin:4px 0 10px}
 .ctlh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .ctlh label,.ctlh .lbl{font-weight:600}
@@ -136,6 +191,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
 input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 .ev{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .ev strong{font:600 21px/1 'Barlow Condensed',sans-serif;white-space:nowrap}
+.ev strong.warn{color:light-dark(#b45309,#fbbf24)}
 .ev span{color:var(--mut);font-size:14px;flex:1 1 130px}
 .strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .shot{display:block;padding:0;border-radius:8px;overflow:hidden;text-align:left;background:var(--chip);min-height:0}
@@ -146,85 +202,120 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 .lb[hidden]{display:none}
 .lbin{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;width:min(1240px,100%);align-items:start}
 .lbin img{display:block;width:100%;max-height:calc(100svh - 40px);object-fit:contain;border-radius:6px;background:#000}
+.lbside{background:#18191c;border:1px solid #303236;border-radius:12px;padding:14px 16px 16px}
+.lbh{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .lbside dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:12px 0;font-size:15px}
 .lbside dt{color:#a9acb1}
 .lbside dd{margin:0;font-variant-numeric:tabular-nums}
 .lbside .hl{margin:0 0 4px;color:#a9acb1;font-size:14px}
 .lbside canvas{width:100%;height:110px;display:block;background:#141518;border-radius:6px}
-.lbb{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.lbb{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .lb button{background:#25272b;color:#f2f2ef;border-color:#3a3c41}
-.lbmsg{min-height:20px;font-size:14px;color:#a9acb1;margin:8px 0 0}
+.lb .dng{margin-left:auto;color:#ff8a80;border-color:#5c2b28} /* delete: apart from the rest, in warning colours */
+.lb .dng:hover{background:#3a1f1d;border-color:#ff8a80}
+.lbmsg button{margin-left:10px;min-height:36px;padding:0 14px}
+.lbmsg{min-height:20px;font-size:14px;color:#c9cbcf;margin:10px 0 0}
+.skip{position:absolute;left:8px;top:-80px;z-index:40;padding:10px 14px;border-radius:8px;background:var(--ink);color:var(--bg);font-weight:600;text-decoration:none}
+.skip:focus{top:8px}
 .err{position:absolute;left:20px;right:20px;top:45%;text-align:center;color:var(--mut)}
+/* On a phone the panel is below the 3D view, so a bar at the bottom of the screen holds Take photo and the step being
+   shown: you can watch the photo being taken in 3D. It hides while the panel's own Take photo is on screen. */
+.sbar{display:none}
 @media (max-width:820px){
  html,body{height:auto}
  body{overflow:auto}
  .app{display:block;height:auto}
- .stage{overflow:visible}
+ .stage{overflow:visible;overflow-x:clip} /* a 3D label near the edge must not widen the page */
  .view{position:relative;height:min(62svh,560px)}
  .top{left:16px}
- .card{position:static;width:auto;max-height:none;margin:0 16px 16px;box-shadow:none}
+ .card{position:relative;left:auto;bottom:auto;width:auto;max-height:none;margin:0 16px 16px;box-shadow:none}
+ .cpill{position:static;margin:0 16px 16px}
  .legend{display:none}
  .panel{border-left:0;border-top:1px solid var(--line);overflow:visible;padding:16px}
+ .camback{position:static;margin:0;padding:0;border:0}
  .lb{place-items:start center}
  .lbin{grid-template-columns:minmax(0,1fr)}
  .lbin img{max-height:60svh}
+ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+ .sbar{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;align-items:center;gap:12px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -2px 10px rgb(0 0 0/.08)}
+ .sbar.off{display:none}
+ .sbs{flex:1 1 auto;min-width:0}
+ .sbs b{display:block;font:600 17px/1.2 'Barlow Condensed',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .sbs .bar{margin-top:6px}
+ .sbar .pri{flex:0 0 auto;min-height:48px;padding:0 22px;font-size:16px}
+ /* the 3D view buttons sit at the bottom of the view, off the camera */
+ .top{height:calc(min(62svh,560px) - 28px)}
+ .ttl{flex:1 1 auto}
+ .tools{position:absolute;left:0;right:0;bottom:0;justify-content:flex-start;align-content:flex-end}
+ .tools,.tgrp{gap:6px}
+ .tgrp{display:contents} /* one flow of buttons, two rows on a phone */
+ .tools button{min-height:40px;padding:0 12px;font-size:14px}
+ .tools .tog{padding-left:42px}
+ .tog::before{left:11px}
+ .tog::after{left:14px}
 }
-@media (max-width:600px){.ttl p{display:none}.tools{justify-content:flex-start}.readout{font-size:16px;padding:8px 10px}.meter{flex-basis:72px}}
-@media (prefers-reduced-motion:reduce){.bar i{transition:none}.btip{animation:none}}
+@media (max-width:600px){.ttl{padding:10px 14px 12px}.ttl p{font-size:14px}.readout{font-size:16px;padding:8px 10px}.meter{flex-basis:72px}}
+@media (max-height:640px){.camback{position:static;margin:0;padding:0;border:0}} /* too short to keep it in view and still scroll the rest */
+@media (prefers-reduced-motion:reduce){.bar i,.more>summary::after,.tog::before,.tog::after{transition:none}.btip,.ctl.flash{animation:none}}
 </style>
 </head>
 <body>
+<a class="skip" href="#shutter">Skip to Take photo</a>
 <main class="app vf" id="app">
 <section class="stage" aria-label="3D camera model">
  <div class="view" id="view"></div>
  <header class="top">
-  <div class="ttl"><h1 id="hT">How a DSLR works</h1><p>Drag to turn the scene, scroll to zoom<span class="kb">, and use W A S D to move</span>. Click any part of the camera, or click the little world to aim at it.</p>
+  <div class="ttl"><h1 id="hT">How a DSLR works</h1><p class="hint">Drag to turn the scene, scroll to zoom<span class="kb">, and use W A S D to move</span>. Click any part of the camera, or click the little world to aim at it.</p><p class="hint touch">Drag to turn, pinch to zoom. Tap a part of the camera, or tap the world to aim at it.</p>
    <div class="seg" role="group" aria-label="Camera type"><button type="button" data-body="d" aria-pressed="true">DSLR</button><button type="button" data-body="m" aria-pressed="false">Mirrorless</button></div></div>
-  <div class="tools">
-   <div class="seg" role="group" aria-label="Viewpoint"><button id="vWorld" type="button">World</button><button id="vCam" type="button">Camera</button></div>
-   <button class="tog" id="tCut" type="button" aria-pressed="true">Cut-away</button>
-   <button class="tog" id="tRays" type="button" aria-pressed="true">Light rays</button>
-   <button class="tog" id="tMove" type="button" aria-pressed="false">Move tripod</button>
+  <div class="tools" role="group" aria-label="3D view">
+   <div class="tgrp"><button id="vWorld" type="button">Overview</button><button id="vCam" type="button">Back to camera</button></div>
+   <div class="tgrp"><button class="tog" id="tCut" type="button" aria-pressed="true">Cut-away</button><button class="tog" id="tRays" type="button" aria-pressed="true">Light rays</button><button class="tog" id="tMove" type="button" aria-pressed="false">Move tripod</button></div>
   </div>
  </header>
  <div class="tip" id="tip" hidden></div>
- <div class="legend" aria-hidden="true"><span><i style="--c:#ff9f0a"></i>Light</span><span><i style="--c:#ff3b30"></i>Autofocus</span><span><i style="--c:#3fa9ff"></i>Data</span></div>
- <article class="card" id="card">
-  <div class="chips" id="chips" role="group" aria-label="Camera parts"></div>
-  <h2 id="cName">Follow the light</h2>
-  <p class="role" id="cRole"></p>
-  <p id="cText"></p>
-  <div id="cCtl"></div>
-  <div class="nav" id="cNav" hidden><button id="prev" type="button">Previous</button><span id="cIdx"></span><button id="next" type="button">Next</button></div>
+ <div class="legend" aria-hidden="true"><span><i style="--c:#ff9f0a"></i>Light</span><span><i style="--c:#ff3b30"></i>Autofocus</span><span><i style="--c:#3fa9ff"></i>Image data</span></div>
+ <article class="card" id="card" aria-labelledby="cName">
+  <button class="cx" id="cClose" type="button" aria-label="Hide the parts card"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  <div class="cbody" id="cBody"><h2 id="cName">Follow the light</h2><p class="role" id="cRole"></p><p id="cText"></p><div id="cCtl"></div></div>
+  <div class="plist" id="plist" hidden><button class="pscr" id="pL" type="button" tabindex="-1" aria-label="Slide the parts back"><svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><path d="M8 2L2 8l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="chips" id="chips" role="group" aria-label="Camera parts"></div><button class="pscr" id="pR" type="button" tabindex="-1" aria-label="Slide the parts forward"><svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><path d="M2 2l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+  <div class="nav" id="cNav"><button id="prev" type="button">Previous</button><button id="pAll" type="button" aria-expanded="false" aria-controls="plist">All parts</button><button id="next" type="button">Next</button></div>
  </article>
+ <button class="cpill" id="cOpen" type="button" hidden>Camera parts</button>
 </section>
-<aside class="panel" aria-label="Camera controls">
- <div class="phead"><h2>Shoot</h2><div class="seg" role="group" aria-label="How you see the scene"><button type="button" data-mode="vf" aria-pressed="true">Viewfinder</button><button type="button" data-mode="lv" aria-pressed="false">Live view</button></div></div>
- <div>
-  <div class="display" id="display" tabindex="0" aria-label="What the camera sees. Drag to aim, tap to focus."><canvas id="disp"></canvas><div class="hud"><span class="badge" id="badge">Live view · exposure preview</span><div id="pts"></div><div class="afb" id="afb"></div><div class="dmsg" id="dmsg"></div><div class="res" id="res" hidden><button class="pri" id="resView" type="button">View photo</button><button id="resBack" type="button">Back to camera</button></div></div></div>
-  <div class="readout" aria-hidden="true"><span id="roSh"></span><span id="roAp"></span><span class="meter"><b id="roNd"></b></span><span id="roIso"></span><span id="roAf"></span></div>
+<aside class="panel" id="panel" aria-label="Camera controls">
+ <div class="camback" id="camback">
+  <div class="phead"><h2>Shoot</h2><div class="seg" role="group" aria-label="How you see the scene"><button type="button" data-mode="vf" aria-pressed="true">Viewfinder</button><button type="button" data-mode="lv" aria-pressed="false">Rear screen</button></div></div>
+  <div>
+   <div class="display" id="display" tabindex="0" role="group" aria-label="What the camera sees. Drag it or use the arrow keys to aim. Click it or press Enter to focus."><canvas id="disp"></canvas><div class="hud"><span class="badge" id="badge">Rear screen · exposure preview</span><span class="xw" id="xw" hidden></span><div id="pts"></div><div class="afb" id="afb"></div><div class="dmsg" id="dmsg"></div><div class="res" id="res" hidden><button id="resView" type="button">View photo</button><button id="resBack" type="button">Keep shooting</button></div></div></div>
+   <div class="readout" aria-hidden="true"><span id="roSh"></span><span id="roAp"></span><span class="mtr"><i>−</i><span class="meter"><b id="roNd"></b></span><i>+</i></span><span id="roIso"></span><span id="roAf"></span></div>
+  </div>
+  <div class="shoot"><button class="pri" id="shutter" type="button">Take photo</button><button id="afBtn" type="button">Autofocus</button></div>
+  <div class="cap" aria-live="polite"><b id="capT">Ready</b><span id="capD"></span><button type="button" id="capB" hidden></button><div class="bar"><i id="capBar"></i></div></div>
  </div>
- <div class="cap" aria-live="polite"><b id="capT">Ready</b><span id="capD">Drag the picture to aim. Tap it to focus there.</span><div class="bar"><i id="capBar"></i></div></div>
- <div class="shoot"><button class="pri" id="shutter" type="button">Take photo</button><button id="afBtn" type="button">Focus</button><label class="chk"><input type="checkbox" id="slow" checked> Slow motion</label></div>
- <div class="sec"><h3>Lens</h3><div class="chips wrap lensrow" id="lenses" role="group" aria-label="Lens"></div><p class="lensd" id="lensD"></p></div>
- <div class="sec"><h3>Aim at</h3><div id="aim"></div></div>
- <div class="sec"><h3>Light</h3><div id="lctl"></div><div class="chips wrap" id="tods" role="group" aria-label="Time of day"></div><p class="lensd" id="lightD"></p></div>
- <div class="sec"><h3>Exposure</h3><div class="ev"><strong id="evT">+0.0 EV</strong><span id="evD"></span><button id="fix" type="button">Balance</button></div><div id="ctls"></div>
+ <section class="sec"><h3>Exposure</h3><div class="ev"><strong id="evT">+0.0 EV</strong><span id="evD"></span><button id="fix" type="button">Match the meter</button></div><div id="ctlE"></div></section>
+ <section class="sec"><h3>Lens</h3><div class="chips wrap lensrow" id="lenses" role="group" aria-label="Lens"></div><p class="lensd" id="lensD"></p><div id="ctlL"></div></section>
+ <section class="sec"><h3 id="hAim">Aim at</h3><div id="aim" role="group" aria-labelledby="hAim"></div></section>
+ <section class="sec"><h3>Light</h3><div id="lctl"></div><div class="chips wrap" id="tods" role="group" aria-label="Time of day"></div><p class="lensd" id="lightD"></p></section>
+ <details class="sec more"><summary><h3>More settings</h3></summary>
   <div class="ctl"><div class="ctlh"><span class="lbl">White balance</span></div><div class="chips wrap" id="wbs" role="group" aria-label="White balance"></div><small id="wbH"></small></div>
-  <div class="ctl" id="eshC" hidden><div class="ctlh"><span class="lbl">Shutter</span></div><div class="chips wrap" role="group" aria-label="Shutter"><button type="button" data-esh="0" aria-pressed="true">Mechanical</button><button type="button" data-esh="1" aria-pressed="false">Electronic</button></div><small id="eshH"></small></div></div>
- <div class="sec"><h3 id="phT">Photos on the card</h3><div class="strip" id="strip"></div></div>
+  <div class="ctl" id="eshC" hidden><div class="ctlh"><span class="lbl">Shutter type</span></div><div class="chips wrap" role="group" aria-label="Shutter type"><button type="button" data-esh="0" aria-pressed="true">Mechanical</button><button type="button" data-esh="1" aria-pressed="false">Electronic</button></div><small id="eshH"></small></div>
+  <label class="chk"><input type="checkbox" id="slow" checked> Show the steps of a photo slowly</label>
+ </details>
+ <section class="sec"><h3 id="phT">Photos on the card</h3><div class="strip" id="strip"></div></section>
 </aside>
 </main>
+<div class="sbar" id="sbar"><div class="sbs"><b id="sbT">Ready</b><div class="bar"><i id="sbBar"></i></div></div><button class="pri" id="sbShoot" type="button">Take photo</button></div>
 <div class="lb" id="lb" hidden role="dialog" aria-modal="true" aria-labelledby="lbName">
  <div class="lbin">
   <img id="lbImg" alt="">
   <div class="lbside">
-   <h2 id="lbName"></h2>
+   <div class="lbh"><h2 id="lbName"></h2><button id="lbClose" type="button">Close</button></div>
+   <div class="lbb"><button id="lbPrev" type="button">Newer</button><button id="lbNext" type="button">Older</button></div>
    <dl id="lbMeta"></dl>
-   <p class="hl">Histogram</p>
+   <p class="hl">Histogram: dark tones on the left, bright ones on the right</p>
    <canvas id="hist" width="600" height="220"></canvas>
-   <div class="lbb"><button id="lbPrev" type="button">Newer</button><button id="lbNext" type="button">Older</button><button id="lbCopy" type="button">Copy image</button><button id="lbDel" type="button">Delete</button><button id="lbClose" type="button">Close</button></div>
-   <p class="lbmsg" id="lbMsg"></p>
+   <div class="lbb"><button id="lbCopy" type="button">Copy image</button><button id="lbSave" type="button">Download</button><button class="dng" id="lbDel" type="button">Delete</button></div>
+   <p class="lbmsg" id="lbMsg" aria-live="polite"></p>
   </div>
  </div>
 </div>
@@ -300,7 +391,9 @@ const fdToV=d=>{const m=L().minF;return d>=60?100:clamp(Math.log(d/m)/Math.log(6
 function dof(){const f=S.fl/1000,N=AP[S.ap],c=.000019,s=Math.min(S.fd,1e4),H=f*f/(N*c)+f;return[s*(H-f)/(H+s-2*f),s<H?s*(H-f)/(H-s):Infinity];}
 const CTL={
  ap:{label:'Aperture',min:apMin,max:apMax,get:()=>S.ap,set:v=>{S.ap=v;},val:()=>'f/'+AP[S.ap],hint:()=>{const[n,f]=dof();return isFinite(f)&&f-n<.05?'Sharp zone only '+dTxt(f-n)+' deep':'Sharp from '+mTxt(n)+' to '+mTxt(f);}},
- sh:{label:'Shutter speed',max:SH.length-1,get:()=>S.sh,set:v=>{S.sh=v;},val:()=>shTxt(SH[S.sh])+' s',hint:()=>{const pr=afName===SUBJ.propeller.name,d=SH[S.sh]*(pr?PROP_HZ*360:OMEGA*180/Math.PI);return d<1?'Freezes the '+(pr?'propeller':'windmill sails'):(pr?'The propeller turns ':'The sails turn ')+(d<360?Math.round(d)+'°':(d/360).toFixed(1)+' times')+' during the exposure';}},
+ sh:{label:'Shutter speed',max:SH.length-1,get:()=>S.sh,set:v=>{S.sh=v;},val:()=>shTxt(SH[S.sh])+' s',hint:()=>{const pr=afName===SUBJ.propeller.name,t=SH[S.sh];
+  if(!pr&&afName!==SUBJ.windmill.name)return t<=1/500?'Freezes fast motion':t<=1/60?'Freezes most motion':t<=1/4?'Moving things blur':'Anything moving becomes a streak';
+  const d=t*(pr?PROP_HZ*360:OMEGA*180/Math.PI);return d<1?'Freezes the '+(pr?'propeller':'windmill sails'):(pr?'The propeller turns ':'The sails turn ')+(d<360?Math.round(d)+'°':(d/360).toFixed(1)+' times')+' during the exposure';}},
  iso:{label:'ISO',max:7,get:()=>S.iso,set:v=>{S.iso=v;},val:()=>String(ISO[S.iso]),hint:()=>['Cleanest picture','Very clean','Clean','A little noise','Some noise','Clear noise','Strong noise','Very strong noise'][S.iso]},
  tod:{label:'Time of day',max:287,get:()=>Math.round(S.tod*12)%288,set:v=>{S.tod=v/12;S.play=false;todId++;updateLight();renderLightUI();},val:()=>clock(S.tod),hint:lightHint},
  fl:{label:'Focal length',max:100,off:()=>L().f[0]===L().f[1],get:()=>Math.round(flToV(S.fl)),set:v=>{S.fl=vToFl(v);},val:()=>Math.round(S.fl)+' mm',hint:()=>L().f[1]>L().f[0]?Math.round(hfov())+'° wide, like '+Math.round(S.fl*1.5)+' mm on full frame':'Fixed focal length, '+Math.round(hfov())+'° wide'},
@@ -423,7 +516,7 @@ function lensGeo(r,k){const g=new T.SphereGeometry(r,40,16);g.scale(1,1,k);retur
 /* ---------- parts (tour order follows the light) ---------- */
 // Both bodies share most parts. only: the one body that has the part ('d' DSLR, 'm' mirrorless).
 // m: the fields that differ on the mirrorless body. Positions behind the mount add bz(), where the sensor module sits.
-const flip=()=>S.mode==='vf'?'Switch to live view (mirror up)':'Back to the viewfinder (mirror down)';
+const flip=()=>S.mode==='vf'?'Use the rear screen (mirror up)':'Back to the viewfinder (mirror down)';
 const flipM=()=>S.mode==='vf'?'Use the rear screen':'Use the viewfinder', doFlip=()=>setMode(S.mode==='vf'?'lv':'vf');
 const bz=()=>sensG.position.z;
 const PARTS=[
@@ -1932,7 +2025,7 @@ function updateLight(){
  // the low morning sun shines through the web from behind (the web is at compass 70°, the sun rises at 65°)
  LIT.spark=sm(1-Math.abs(wrapA((az-70)*D2R))/(35*D2R))*sm(el/2)*sm((24-el)/8);
  SUBJ.moon.p.copy(rig.position).addScaledVector(_md,300);
- const mc=document.querySelector('[data-aim="moon"]');if(mc)mc.hidden=-el<2;
+ const mc=document.querySelector('[data-aim="moon"]');if(mc)mc.classList.toggle('off',-el<2); // dimmed, not hidden, so the buttons round it stay put
  const dim=Math.min(.8,(1-k.eye)*1.25).toFixed(2);if(stageEl.style.getPropertyValue('--dim')!==dim)stageEl.style.setProperty('--dim',dim);
  envDirty=true;
 }
@@ -1967,13 +2060,18 @@ function tween(dur,fn){return new Promise(res=>{if(dur<=0){fn(1);res();return;}t
 const wait=s=>tween(s,()=>{});
 let flyId=0;
 function fly(target,pos,dur=.9){const id=++flyId,t0=controls.target.clone(),p0=cam.position.clone();return tween(RM?0:dur,e=>{if(id!==flyId)return;const k=ease(e);controls.target.lerpVectors(t0,target,k);cam.position.lerpVectors(p0,pos,k);});}
-controls.addEventListener('start',()=>{flyId++;});
+// orbiting: the view is being dragged; then the 3D labels hide, and the view does not turn with the camera
+let orbiting=false,mouseIn=false;
+controls.addEventListener('start',()=>{flyId++;orbiting=true;tip.hidden=true;});
+controls.addEventListener('end',()=>{orbiting=false;hoverDirty=mouseIn;});
+controls.addEventListener('change',()=>{if(mouseIn&&!orbiting)hoverDirty=true;}); // the label follows whatever is now under the pointer
 function viewFrom(at,from){camG.updateMatrixWorld();fly(camG.localToWorld(V(...at)),camG.localToWorld(V(at[0]+from[0],at[1]+from[1],at[2]+from[2])));}
 
 /* ---------- panel and card ---------- */
 const INTRO={d:'Light from the little world passes through the lens. The mirror sends it up into the viewfinder. When you take a photo, the mirror lifts and the light reaches the sensor instead. Aim the camera, set the exposure, and press Take photo to watch each step.',
- m:'Light from the little world passes through the lens straight to the sensor. There is no mirror: the sensor makes a live picture for a small screen in the viewfinder and for the rear screen. Aim the camera, set the exposure, and press Take photo to watch each step.'};
-$('#ctls').innerHTML=['ap','sh','iso','fl','fd'].map(k=>row(k,'p')).join('');
+ m:'Light from the little world passes through the lens straight to the sensor. There is no mirror: the sensor makes a live picture for a small screen in the viewfinder and for the rear screen. Compared with the DSLR, the mirror, the focusing screen, the pentaprism and the AF module are gone, and the sensor sits 18 mm behind the lens mount instead of 44 mm. Aim the camera, set the exposure, and press Take photo to watch each step.'};
+$('#ctlE').innerHTML=['ap','sh','iso'].map(k=>row(k,'p')).join('');
+$('#ctlL').innerHTML=['fl','fd'].map(k=>row(k,'p')).join(''); // the zoom and focus rings are on the lens
 $('#lctl').innerHTML=row('tod','p');
 $('#tods').innerHTML=TODS.map(([n,h],i)=>`<button type="button" data-tod="${i}" aria-pressed="false">${n}<small>${clock(h)}</small></button>`).join('')+'<button type="button" id="play" aria-pressed="false">Play the day</button>';
 $('#wbs').innerHTML=Object.entries(WB).map(([k,w])=>`<button type="button" data-wb="${k}" aria-pressed="false">${w.name}</button>`).join('');
@@ -1987,23 +2085,31 @@ function renderLightUI(){
 let todId=0;
 function goTime(h){S.play=false;const id=++todId,a=S.tod,d=((h-a)%24+36)%24-12;renderLightUI();
  return tween(RM?0:1.2,e=>{if(id===todId){S.tod=((a+d*ease(e))%24+24)%24;updateLight();}}).then(()=>{if(id===todId){S.tod=h;updateLight();onSet();renderLightUI();}});}
-// Matches the meter to half a stop (the shutter has full stops). With plenty of light it first lowers the ISO, keeping
-// the shutter at least as fast as before (and 1/125 s). Otherwise it changes the shutter, then the ISO up to 3200,
-// then the aperture, and only then the ISO above 3200, where the noise gets strong.
+// The exposure setting you changed last (ap, sh or iso): balance() keeps it, so it does not undo your choice.
+let lastSet=null;
+const XN={sh:'shutter speed',ap:'aperture',iso:'ISO'},XV={sh:i=>shTxt(SH[i])+' s',ap:i=>'f/'+AP[i],iso:i=>String(ISO[i])};
+// Matches the meter to half a stop (the shutter has full stops), and says what it changed.
+// Keeping the shutter speed, it changes the aperture, then the ISO up to 3200, then above. Keeping the ISO, it changes
+// the shutter, then the aperture. Otherwise, with plenty of light, it first lowers the ISO, keeping the shutter at least
+// as fast as before (and 1/125 s); then it changes the shutter, then the ISO up to 3200, then the aperture, and only then
+// the ISO above 3200, where the noise gets strong. When the kept setting cannot reach the meter, it changes too.
 function balance(){
- const o={sh:S.sh,iso:S.iso,ap:S.ap},all=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i),isos=all(0,ISO.length-1),low=all(0,ISO.indexOf(3200)),aps=all(apMin(),apMax());
- const fit=(isos,aps,sh0=0)=>{let b=null;for(const ap of aps)for(const iso of isos)for(let sh=sh0;sh<SH.length;sh++){S.ap=ap;S.iso=iso;S.sh=sh;const d=Math.abs(ev()),c=(d>.51?1+d:.015*d)+.01*iso+.02*Math.abs(ap-o.ap);if(!b||c<b.c)b={c,d,sh,iso,ap};}S.sh=b.sh;S.iso=b.iso;S.ap=b.ap;return b.d<=.51;};
- const ok=(o.iso>0&&fit(all(0,o.iso-1),[o.ap],Math.max(o.sh,SH.indexOf(1/125))))||fit([o.iso],[o.ap])||fit(low,[o.ap])||fit(low,aps)||fit(isos,aps);
+ const o={sh:S.sh,iso:S.iso,ap:S.ap},all=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i),isos=all(0,ISO.length-1),low=all(0,ISO.indexOf(3200)),aps=all(apMin(),apMax()),shs=all(0,SH.length-1);
+ const fit=(isos,aps,shs)=>{let b=null;for(const ap of aps)for(const iso of isos)for(const sh of shs){S.ap=ap;S.iso=iso;S.sh=sh;const d=Math.abs(ev()),c=(d>.51?1+d:.015*d)+.01*iso+.02*Math.abs(ap-o.ap);if(!b||c<b.c)b={c,d,sh,iso,ap};}S.sh=b.sh;S.iso=b.iso;S.ap=b.ap;return b.d<=.51;};
+ const auto=()=>(o.iso>0&&fit(all(0,o.iso-1),[o.ap],shs.slice(Math.max(o.sh,SH.indexOf(1/125)))))||fit([o.iso],[o.ap],shs)||fit(low,[o.ap],shs)||fit(low,aps,shs)||fit(isos,aps,shs);
+ const k=lastSet,ok=k==='sh'?fit(low,aps,[o.sh])||fit(isos,aps,[o.sh])||auto():k==='iso'?fit([o.iso],[o.ap],shs)||fit([o.iso],aps,shs)||auto():auto();
  onSet();toLive();
- const e=ev(),ch=[S.iso!==o.iso&&'the ISO',S.ap!==o.ap&&'the aperture'].filter(Boolean);
- if(!ok)capSet('Not enough light','The camera has reached its limit. The photo will be '+Math.abs(e).toFixed(1)+' stops too '+(e<0?'dark.':'bright.'),0);
- else if(S.iso<o.iso&&S.ap===o.ap)capSet('Balanced','There is plenty of light, so the ISO went down to '+ISO[S.iso]+' for a cleaner picture.',0);
- else if(ch.length)capSet('Balanced','The shutter alone was not enough, so '+ch.join(' and ')+' changed too.',0);
+ const e=ev(),ch=['sh','ap','iso'].filter(x=>S[x]!==o[x]).map(x=>'the '+XN[x]+' from '+XV[x](o[x])+' to '+XV[x](S[x]));
+ const list=ch.length>1?ch.slice(0,-1).join(', ')+' and '+ch[ch.length-1]:ch[0];
+ const kept=k==='ap'||k==='sh'||k==='iso'?(S[k]===o[k]?'Kept the '+XN[k]+' you set. ':'The '+XN[k]+' you set could not reach the meter, so it changed too. '):'';
+ if(!ok)capSet(e<0?'Not enough light':'Too much light','The camera has reached its limit. The photo will be '+Math.abs(e).toFixed(1)+' stops too '+(e<0?'dark.':'bright.'),0);
+ else capSet('Exposure matched',ch.length?kept+'Changed '+list+'.':'The settings already match the meter.',0);
 }
-function renderParts(){$('#chips').innerHTML=parts().map(p=>`<button type="button" data-part="${p.id}" aria-pressed="false">${partVal(p,'name')}</button>`).join('');}
+// numbered in tour order, which is the path of the light through the camera
+function renderParts(){$('#chips').innerHTML=parts().map((p,i)=>`<button type="button" data-part="${p.id}" aria-pressed="false"><span class="pn">${i+1}</span>${partVal(p,'name')}</button>`).join('');}
 // subjects grouped by the lens that suits them; the group of the mounted lens is marked
-const AIMG=[['Places',null],['Wide-angle','wide'],['Zoom','zoom'],['Telephoto','tele'],['Macro','macro']];
-$('#aim').innerHTML=AIMG.map(([h,l])=>`<div class="aimg" data-lensg="${l||''}"><div class="aimh">${h}</div><div class="chips wrap">${Object.entries(SUBJ).filter(([,s])=>(s.lens||null)===l).map(([k,s])=>`<button type="button" data-aim="${k}">${s.name}</button>`).join('')}</div></div>`).join('');
+const AIMG=[['Places',null],['For the wide-angle lens','wide'],['For the zoom lens','zoom'],['For the telephoto lens','tele'],['For the macro lens','macro']];
+$('#aim').innerHTML=AIMG.map(([h,l])=>`<div class="aimg" data-lensg="${l||''}"><div class="aimh">${h}</div><div class="chips wrap">${Object.entries(SUBJ).filter(([,s])=>(s.lens||null)===l).map(([k,s])=>`<button type="button" data-aim="${k}" aria-pressed="false">${s.name}</button>`).join('')}</div></div>`).join('');
 // Side views for the lens and camera buttons, drawn from the 3D model: forward to the right, up at the top, in cm.
 // Each outer part is drawn as the outline around its points, shaded by its material; the parts inside (glass, iris,
 // mirror, sensor and so on) are left out. Every mesh has its own copy of its material, so the material is known by its colour.
@@ -2050,29 +2156,50 @@ $('#lenses').innerHTML=lensChips();
 function renderLensUI(){document.querySelectorAll('[data-lens]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lens===(swapping||S.lens))));document.querySelectorAll('.aimg').forEach(g=>g.classList.toggle('on',g.dataset.lensg===(swapping||S.lens)));$('#lensD').textContent=L().name+'. '+L().text.split('. ')[0]+'.';}
 $('#pts').innerHTML=VFP.map(p=>`<i class="pt" style="left:${(p[0]+1)*50}%;top:${(1-p[1])*50}%"></i>`).join('');
 function sync(){
- document.querySelectorAll('input[data-k]').forEach(i=>{const c=CTL[i.dataset.k],mn=c.min?c.min():0,mx=typeof c.max==='function'?c.max():c.max;if(+i.min!==mn)i.min=mn;if(+i.max!==mx)i.max=mx;i.disabled=!!(c.off&&c.off());const v=c.get();if(+i.value!==v)i.value=v;});
+ document.querySelectorAll('input[data-k]').forEach(i=>{const c=CTL[i.dataset.k],mn=c.min?c.min():0,mx=typeof c.max==='function'?c.max():c.max;if(+i.min!==mn)i.min=mn;if(+i.max!==mx)i.max=mx;i.disabled=!!(c.off&&c.off());const v=c.get();if(+i.value!==v)i.value=v;
+  const t=c.val();if(i.getAttribute('aria-valuetext')!==t)i.setAttribute('aria-valuetext',t);}); // read as "368 mm", not as the slider's step
  document.querySelectorAll('[data-o]').forEach(o=>{o.textContent=CTL[o.dataset.o].val();});
  document.querySelectorAll('[data-h]').forEach(o=>{o.textContent=CTL[o.dataset.h].hint();});
  const e=ev(),a=Math.abs(e);
  $('#evT').textContent=(e<-.04?'−':'+')+a.toFixed(1)+' EV';
- $('#evD').textContent=a<.17?'Matches the light meter':a.toFixed(1)+' stops '+(e>0?'brighter':'darker')+' than the meter says';
+ $('#evD').textContent=a<.17?'Matches the meter':a.toFixed(1)+' stops '+(e>0?'brighter':'darker')+' than the meter';
+ const bad=a>=.7,xw=$('#xw');$('#evT').classList.toggle('warn',bad);xw.hidden=!bad;if(bad)xw.textContent=(e>0?'Too bright ':'Too dark ')+$('#evT').textContent;
  $('#roSh').textContent=shLcd(SH[S.sh]);$('#roAp').textContent='F'+AP[S.ap].toFixed(1);$('#roIso').textContent='ISO '+ISO[S.iso];$('#roAf').textContent=S.af?'AF':'MF';
  $('#roNd').style.left=((clamp(e,-3,3)+3)/6*100)+'%';
 }
 function onSet(){clampSettings();sync();drawInfo();if(dmode==='result')toLive();}
+// The part card: the intro, or one part with a short action. A part's setting is not repeated on the card: "Try it"
+// takes you to its slider in the panel, so you learn where it lives.
 function renderCard(){
  document.querySelectorAll('#chips [data-part]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.part===sel)));
- const p=sel&&P[sel];
- if(!p){$('#cName').textContent='Follow the light';$('#cRole').textContent='Click a part of the camera, or take the tour';$('#cText').textContent=INTRO[S.body];$('#cCtl').innerHTML='<button class="pri" type="button" data-act="tour">Start the tour</button>';$('#cNav').hidden=true;return;}
+ const p=sel&&P[sel],ps=parts(),i=p?ps.indexOf(p):-1;
+ $('#prev').hidden=$('#next').hidden=!p;$('#pAll').textContent=p?(i+1)+' of '+ps.length+' · All parts':'All '+ps.length+' parts';$('#cBody').scrollTop=0;
+ if(!p){$('#cName').textContent='Follow the light';$('#cRole').textContent='Click a part of the camera, or take the tour';$('#cText').textContent=INTRO[S.body];$('#cCtl').innerHTML='<button type="button" data-act="tour">Start the tour</button>';return;}
  $('#cName').textContent=partVal(p,'name');$('#cRole').textContent=partVal(p,'role');$('#cText').textContent=val(partVal(p,'text'));
  const act=partVal(p,'act'),a=act&&act();
- $('#cCtl').innerHTML=(p.id==='lens'?'<div class="chips wrap lensrow" role="group" aria-label="Lens">'+lensChips()+'</div>':'')+(p.ctl||[]).map(k=>row(k,'c')).join('')+(a?`<button class="pri" type="button" data-act="${p.id}">${a}</button>`:'');
- const ps=parts(),i=ps.indexOf(p);$('#cIdx').textContent=(i+1)+' of '+ps.length;$('#cNav').hidden=false;$('#prev').disabled=i===0;$('#next').disabled=i===ps.length-1;
- sync();
- const ch=$('#chips'),b=ch.querySelector('[data-part="'+p.id+'"]');if(b)ch.scrollTo({left:b.offsetLeft-ch.clientWidth/2+b.offsetWidth/2,behavior:RM?'auto':'smooth'});
+ $('#cCtl').innerHTML=(p.ctl||[]).map(k=>`<button type="button" data-go="${k}">Try it: ${CTL[k].label}</button>`).join('')+(a?`<button type="button" data-act="${p.id}">${a}</button>`:'');
+ $('#prev').disabled=i===0;$('#next').disabled=i===ps.length-1;
+ if(!$('#plist').hidden)pShowSel(true);
 }
+// Hidden, the card leaves only a small "Camera parts" button, and the 3D view is free.
+let cardMin=false;
+function setCardMin(v){cardMin=v;$('#card').hidden=v;$('#cOpen').hidden=!v;if(v)setPlist(false);frameShift();}
+function setPlist(v){$('#plist').hidden=!v;$('#pAll').setAttribute('aria-expanded',String(v));if(v){pShowSel(false);pEnds();}}
+// the parts row: the arrows and the faded ends show whether there is more to either side
+const pRow=$('#chips');
+function pEnds(){const m=pRow.scrollWidth-pRow.clientWidth,x=pRow.scrollLeft;$('#pL').disabled=x<2;$('#pR').disabled=x>m-2;pRow.classList.toggle('fl',x>2);pRow.classList.toggle('fr',x<m-2);}
+function pPage(d){pRow.scrollBy({left:d*pRow.clientWidth*.75,behavior:RM?'auto':'smooth'});}
+// brings the selected part to the middle of the row
+function pShowSel(smooth){const b=pRow.querySelector('[aria-pressed="true"]');if(b)pRow.scrollTo({left:b.offsetLeft-pRow.offsetLeft-(pRow.clientWidth-b.offsetWidth)/2,behavior:smooth&&!RM?'smooth':'auto'});}
+// Brings a setting's slider in the panel into view, focuses it and makes it glow for a moment.
+function goCtl(k){const i=$('#cp'+k),c=i.closest('.ctl');c.scrollIntoView({block:'nearest',behavior:RM?'auto':'smooth'});i.focus({preventScroll:true});c.classList.remove('flash');void c.offsetWidth;c.classList.add('flash');}
+// While the card covers the middle of the 3D view, the picture shifts right by half the card's width, so the camera
+// sits in the middle of the free space.
+let shiftT=0,shiftC=0;
+function frameShift(){const c=$('#card');if(cardMin||matchMedia('(max-width:820px)').matches){shiftT=0;return;}const x=c.getBoundingClientRect().right-view.getBoundingClientRect().left;shiftT=x>view.clientWidth/2-60?x/2:0;}
+function applyShift(){if(shiftC)cam.setViewOffset(vw,vh,-shiftC,0,vw,vh);else cam.clearViewOffset();}
 const val=v=>typeof v==='function'?v():v;
-function selectPart(id){sel=id&&parts().includes(P[id])?id:null;const p=sel&&P[sel];if(p&&p.cut!=null)setCut(p.cut);renderCard();if(p)viewFrom(val(partVal(p,'at')),val(partVal(p,'from')));}
+function selectPart(id){sel=id&&parts().includes(P[id])?id:null;const p=sel&&P[sel];if(p)setCardMin(false);if(p&&p.cut!=null)setCut(p.cut);renderCard();if(p)viewFrom(val(partVal(p,'at')),val(partVal(p,'from')));}
 function setCut(v){S.cut=v;$('#tCut').setAttribute('aria-pressed',String(v));if(sel==='body')renderCard();}
 function setRays(v){S.rays=v;$('#tRays').setAttribute('aria-pressed',String(v));if(sel==='prism')renderCard();}
 function setMode(m,instant){
@@ -2085,8 +2212,14 @@ function setMode(m,instant){
  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===m)));
  if(sel)renderCard();onSet();
 }
-function capSet(t,d,f){$('#capT').textContent=t;$('#capD').textContent=d;$('#capBar').style.width=(f*100)+'%';}
-function toLive(){if(busy||swapping)return;dmode='live';$('#res').hidden=true;$('#dmsg').textContent='';dispBox.classList.remove('dev');capSet('Ready','Drag the picture to aim. Tap it to focus there.',0);}
+// The status under Take photo. act: [label, function] for a button that fixes what the message is about.
+let capFn=null;
+// Both Take photo buttons (the panel's and the phone bar's) wait while a photo, a lens or a body change is under way.
+// aria-disabled, not disabled: a disabled button loses the keyboard focus, and Take photo would lose its place.
+function shutterBusy(v,label){for(const b of[$('#shutter'),$('#sbShoot')]){b.setAttribute('aria-disabled',String(v));b.textContent=label||'Take photo';}}
+function capSet(t,d,f,act){$('#capT').textContent=$('#sbT').textContent=t;$('#capD').textContent=d;$('#capBar').style.width=$('#sbBar').style.width=(f*100)+'%';const b=$('#capB');capFn=act?act[1]:null;b.hidden=!act;if(act)b.textContent=act[0];}
+const READY=matchMedia('(pointer:coarse)').matches?'Drag the picture to aim. Tap it to focus there.':'Drag the picture to aim, or use the arrow keys. Click it to focus there.';
+function toLive(){if(busy||swapping)return;dmode='live';$('#res').hidden=true;$('#dmsg').textContent='';dispBox.classList.remove('dev');capSet('Ready',READY,0);}
 
 /* ---------- aiming and focus ---------- */
 // Turns the camera so the lens axis (which sits A below the tilt pivot) passes through p.
@@ -2096,17 +2229,20 @@ function point(p,instant){const d=p.clone().sub(rig.position),y=Math.atan2(-d.x,
 // A moving subject is followed from then on (track), and focus follows it too. holder: the part of a moving subject
 // that p lies on (a click on it); then the camera follows that spot instead of the subject's own point.
 // A part parked far out of sight (the plane between passes) is followed by the subject's own point.
-let trackAt=null;
+let trackAt=null,aimKey=null; // aimKey: the subject the camera was last aimed at, or null after aiming by hand
+function setAimKey(k){aimKey=k||null;document.querySelectorAll('[data-aim]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.aim===aimKey)));}
 function trackP(){const s=SUBJ[track].p;if(!trackAt)return s;trackAt.o.updateWorldMatrix(true,false);const q=trackAt.o.localToWorld(trackAt.l.clone());return q.distanceTo(s)<20?q:s;}
 function aimAt(p,instant,key,holder){
  if(busy||swapping||relocating)return false;
  const s=key&&SUBJ[key];track=null;
  if(s&&s.sky&&LIT.el>-2){toLive();capSet(s.name,'It is below the horizon now. It rises at sunset.',0);return false;}
- if(!instant&&p.distanceTo(rig.position)<LS().reach+.08){toLive();capSet('Too close for this lens','The front of the '+L().kind+' lens would hit '+(s?'the '+s.name.toLowerCase():'it')+'. '+(L().macro?'Pick something a little farther away.':'The macro lens is short enough to get this close.'),0);return false;}
- point(p,instant);if(s){S.afx=S.afy=0;}track=s&&s.moving&&!instant?key:null;trackAt=track&&holder?{o:holder,l:holder.worldToLocal(p.clone())}:null;pendingAF=!instant&&!track;toLive();
- if(s&&s.lens&&!instant)capSet(s.name,s.lens===S.lens?(LIT.sleep>.5&&s.night||val(s.how)):'Tip: '+val(s.tip),0);
+ if(!instant&&p.distanceTo(rig.position)<LS().reach+.08){toLive();capSet('Too close for this lens','The front of the '+L().kind+' lens would hit '+(s?'the '+s.name.toLowerCase():'it')+'. '+(L().macro?'Pick something a little farther away.':'The macro lens is short enough to get this close.'),0,L().macro?null:['Mount the macro lens',()=>remount('macro',p,key,holder)]);return false;}
+ point(p,instant);setAimKey(key);if(s){S.afx=S.afy=0;}track=s&&s.moving&&!instant?key:null;trackAt=track&&holder?{o:holder,l:holder.worldToLocal(p.clone())}:null;pendingAF=!instant&&!track;toLive();
+ if(s&&s.lens&&!instant)capSet(s.name,s.lens===S.lens?(LIT.sleep>.5&&s.night||val(s.how)):'Tip: '+val(s.tip),0,s.lens===S.lens?null:['Mount the '+LENS[s.lens].kind+' lens',()=>remount(s.lens,p,key,holder)]);
  return true;
 }
+// puts on the lens a tip suggests, then aims again
+async function remount(id,p,key,holder){await setLens(id);aimAt(p,false,key,holder);}
 // distance from the pivot to whatever the camera will point at once it has turned
 function aimDist(){const d=V(-Math.sin(S.yaw)*Math.cos(S.pitch),Math.sin(S.pitch),-Math.cos(S.yaw)*Math.cos(S.pitch));afRay.set(rig.position,d);afRay.far=4;const h=afRay.intersectObject(world,true).find(x=>x.object.visible);afRay.far=Infinity;return h?h.distance:99;}
 const afRay=new T.Raycaster(),AFT=[world,plane.g];afRay.layers.enable(2); // the plane is on the backdrop layer
@@ -2119,6 +2255,8 @@ function measure(){
  return{d:Math.max(.01,-vp.z),name:n?SUBJ[n.userData.subject].name:null,point:h.point};
 }
 // A subject closer than the lens can focus leaves the lens at its closest distance, and the AF box does not confirm.
+// Says where focus went, after a focus you asked for (the Focus button or a tap on the picture).
+function afReport(){const far=S.fd>=60;capSet(afNear?'Too close to focus':afName?'Focused on the '+afName.toLowerCase():far?'Focused far away':'Focused',afNear?'This lens focuses only down to '+mTxt(L().minF)+'. Move back, or use the macro lens.':far?(afName?'It is far away, so the lens focuses at infinity.':'Nothing is close under the AF point, so the lens focuses at infinity.'):'It is '+mTxt(S.fd)+' away.',0);}
 async function doAF(dur=.35){const m=measure(),t=Math.max(m.d,L().minF);afName=m.name;afNear=m.d<L().minF;S.af=true;const a=Math.log(Math.min(S.fd,200)),b=Math.log(Math.min(t,200));await tween(RM?0:dur,e=>{S.fd=Math.exp(lerp(a,b,ease(e)));sync();});S.fd=t;afOk=afNear?0:performance.now();onSet();}
 
 /* ---------- picking in the 3D view ---------- */
@@ -2137,15 +2275,15 @@ function pick(ndc){
 }
 const ndc=V2(0,0);let pdn=null,hoverDirty=false,mx=0,my=0;
 view.addEventListener('pointerdown',e=>{pdn={x:e.clientX,y:e.clientY,t:performance.now()};});
-view.addEventListener('pointermove',e=>{const r=view.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top;ndc.set(mx/r.width*2-1,-my/r.height*2+1);hoverDirty=e.pointerType==='mouse'&&!e.buttons;});
-view.addEventListener('pointerleave',e=>{hover=null;tip.hidden=true;view.style.cursor='';if(e.pointerType==='mouse')ring.visible=false;});
+view.addEventListener('pointermove',e=>{const r=view.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top;ndc.set(mx/r.width*2-1,-my/r.height*2+1);mouseIn=e.pointerType==='mouse';hoverDirty=mouseIn&&!e.buttons;});
+view.addEventListener('pointerleave',e=>{hover=null;mouseIn=false;tip.hidden=true;view.style.cursor='';if(e.pointerType==='mouse')ring.visible=false;});
 view.addEventListener('pointerup',e=>{
  if(!pdn)return;const far=Math.hypot(e.clientX-pdn.x,e.clientY-pdn.y)>6||performance.now()-pdn.t>600;pdn=null;if(far)return;
  const r=view.getBoundingClientRect(),q=V2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
  if(moveMode){const p=groundAt(q);if(p)moveTripod(spotAt(p));return;}
  const h=pick(q);if(!h)return;if(h.part)selectPart(h.part);else aimAt(h.point,false,h.subject,h.holder); // the exact spot clicked, also on a subject
 });
-function showTip(txt,cursor){tip.hidden=!txt;if(txt){tip.textContent=txt;tip.style.left=mx+'px';tip.style.top=my+'px';}view.style.cursor=cursor;}
+function showTip(txt,cursor){tip.hidden=!txt;if(txt){tip.textContent=txt;tip.classList.toggle('l',mx+14+tip.offsetWidth>view.clientWidth-8);tip.style.left=mx+'px';tip.style.top=my+'px';}view.style.cursor=cursor;}
 function doHover(){
  if(moveMode){const p=groundAt(ndc),s=p&&spotAt(p);if(s)showRing(s);else ring.visible=false;
   showTip(s&&(s.why||(s.home?'Bring the tripod home':'Set the tripod down here')),!s?'':s.why?'not-allowed':'pointer');return;}
@@ -2195,14 +2333,14 @@ async function moveTripod(s){
  const t=s.home?'Back home':'Tripod moved';
  if(track)capSet(t,'The camera keeps following the '+SUBJ[track].name.toLowerCase()+'.',0);
  else if(!(m&&m.point)){pendingAF=S.af;capSet(t,'Aim the camera from here.',0);}
- else if(aimAt(m.point))capSet(t,'The camera turns back to what it was looking at.',0);} // else aimAt says why it cannot
+ else{const k=aimKey&&SUBJ[aimKey].name===m.name?aimKey:null;if(aimAt(m.point)){setAimKey(k);capSet(t,'The camera turns back to what it was looking at.',0);}}} // else aimAt says why it cannot
 
 /* ---------- the display: drag to aim, tap to focus ---------- */
 let dd=null;
 dispBox.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;dd={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,m:false};dispBox.setPointerCapture(e.pointerId);});
 dispBox.addEventListener('pointermove',e=>{
  if(!dd||swapping)return;if(!dd.m&&Math.hypot(e.clientX-dd.x,e.clientY-dd.y)<6)return;
- if(!dd.m){dd.m=true;track=null;toLive();}
+ if(!dd.m){dd.m=true;track=null;setAimKey(null);toLive();}
  const k=vfov()/dispBox.clientHeight;S.yaw+=(e.clientX-dd.lx)*k;S.pitch=clamp(S.pitch+(e.clientY-dd.ly)*k,-.6,.7);aimYaw=S.yaw;aimPitch=S.pitch;dd.lx=e.clientX;dd.ly=e.clientY;
 });
 dispBox.addEventListener('pointerup',e=>{
@@ -2210,7 +2348,7 @@ dispBox.addEventListener('pointerup',e=>{
  if(busy||swapping)return;if(dmode==='result'){toLive();return;}
  const r=dispBox.getBoundingClientRect();let x=(e.clientX-r.left)/r.width*2-1,y=-(e.clientY-r.top)/r.height*2+1;
  if(ovf()){let b=VFP[0],bd=9;for(const p of VFP){const d=Math.hypot(p[0]-x,p[1]-y);if(d<bd){bd=d;b=p;}}[x,y]=b;}
- S.afx=x;S.afy=y;doAF();
+ S.afx=x;S.afy=y;doAF().then(afReport);
 });
 dispBox.addEventListener('pointercancel',()=>{dd=null;});
 /* ---------- changing the lens ---------- */
@@ -2218,7 +2356,7 @@ dispBox.addEventListener('pointercancel',()=>{dd=null;});
 async function setLens(id){
  if(busy||swapping||id===S.lens||!LENS[id])return;
  swapping=id;renderLensUI();
- const k=RM?0:1,old=LG[S.lens],nw=LG[id],sb=$('#shutter');sb.disabled=true;
+ const k=RM?0:1,old=LG[S.lens],nw=LG[id];shutterBusy(true);
  dmode='black';dispBox.classList.add('dev');$('#res').hidden=true;$('#dmsg').textContent='No lens';
  capSet('Changing the lens','Press the release button and turn the lens to unlock it.',.15);
  viewFrom([0,A,-.8],[-2.9,.85,.5]);
@@ -2226,16 +2364,19 @@ async function setLens(id){
  await tween(.45*k,e=>{old.g.position.z=-ease(e)*.75;});
  await tween(.4*k,e=>{old.g.position.y=-ease(e)*1.3;});
  mount.remove(old.g);old.g.position.set(0,0,0);old.g.rotation.set(0,0,0);
- if(aimDist()<LGEO[id].reach+.08){const h=SUBJ[LENS[id].home];track=null;point(h.p);S.afx=S.afy=0;capSet('Changing the lens','The new lens is longer, so the camera first turns to the '+h.name.toLowerCase()+'.',.4);await wait(1.1*k);}
- S.lens=id;S.fl=LENS[id].def;clampSettings();zext=LGEO[id].ext();
+ // The new lens keeps the focal length as near as it can, so the framing changes little. If the camera has to turn to
+ // the lens's own subject, it takes the focal length that suits that subject.
+ const fl0=S.fl;let home=false;
+ if(aimDist()<LGEO[id].reach+.08){const h=SUBJ[LENS[id].home];home=true;track=null;point(h.p);setAimKey(LENS[id].home);S.afx=S.afy=0;capSet('Changing the lens','The new lens is longer, so the camera first turns to the '+h.name.toLowerCase()+'.',.4);await wait(1.1*k);}
+ S.lens=id;S.fl=home?LENS[id].def:clamp(fl0,LENS[id].f[0],LENS[id].f[1]);clampSettings();zext=LGEO[id].ext();
  nw.g.position.set(0,-1.3,-.75);nw.g.rotation.set(0,0,1.1);mount.add(nw.g);
  capSet('Changing the lens','Line up the marks, push the lens on and turn it until it clicks.',.6);
  await tween(.4*k,e=>{nw.g.position.y=-1.3*(1-ease(e));});
  await tween(.45*k,e=>{nw.g.position.z=-.75*(1-ease(e));});
  await tween(.35*k,e=>{nw.g.rotation.z=1.1*(1-ease(e));});
- swapping=false;sb.disabled=false;
+ swapping=false;shutterBusy(false);
  renderLensUI();if(sel)renderCard();onSet();toLive();pendingAF=true;
- capSet('Lens mounted',L().name+'.',1);
+ const zm=L().f[1]>L().f[0];capSet('Lens mounted',L().name+'.'+(zm?' It is set to '+Math.round(S.fl)+' mm. Zoom with Focal length.':''),1,zm?['Show Focal length',()=>goCtl('fl')]:null);
 }
 /* ---------- changing the camera body ---------- */
 // The DSLR parts lift out, the sensor module slides to its place in the new body, and the new parts come down around it.
@@ -2243,7 +2384,7 @@ async function setLens(id){
 async function setBody(b){
  if(busy||swapping||b===S.body||!BODY[b])return;
  busy=bodySwap=true;track=null;renderBodyUI(b);
- const k=RM?0:1,from=BODY[S.body],to=BODY[b],ml=b==='m',sb=$('#shutter');sb.disabled=true;
+ const k=RM?0:1,from=BODY[S.body],to=BODY[b],ml=b==='m';shutterBusy(true);
  dmode='black';dispBox.classList.add('dev');$('#res').hidden=true;$('#dmsg').textContent='';
  setCut(true);viewFrom([0,.05,-.15],[-2.7,.8,.75]);
  capSet('Changing the camera',ml?'The mirror, the focusing screen, the pentaprism and the AF module come out.':'The electronic viewfinder comes out.',.2);
@@ -2253,9 +2394,9 @@ async function setBody(b){
  const z0=sensG.position.z;await tween(.9*k,e=>{sensG.position.z=lerp(z0,to.z,ease(e));});
  capSet('Changing the camera',ml?'A thinner body closes around it, with an electronic viewfinder on top.':'The DSLR body closes around it, with the mirror box and the pentaprism.',.8);
  to.g.position.y=1.6;camG.add(to.g);await tween(.7*k,e=>{to.g.position.y=1.6*(1-ease(e));});
- S.body=b;busy=bodySwap=false;sb.disabled=false;
+ S.body=b;busy=bodySwap=false;shutterBusy(false);
  renderParts();setMode(S.mode);if(sel&&!parts().includes(P[sel]))sel=null;renderCard();toLive();pendingAF=true;
- capSet(ml?'Mirrorless camera':'DSLR',ml?'No mirror: the sensor feeds the viewfinder all the time. Press Take photo to see the steps.':'The mirror sends the light up into the optical viewfinder. Press Take photo to see the steps.',1);
+ capSet(ml?'Mirrorless camera':'DSLR',ml?'No mirror: the sensor feeds the viewfinder all the time. Press Take photo to see the steps.':'The mirror sends the light up into the optical viewfinder. Press Take photo to see the steps.',1,ml?['What changed',()=>{selectPart(null);setCardMin(false);}]:null);
 }
 function setEsh(v){S.esh=!!v;renderBodyUI();if(sel==='shutter')renderCard();}
 const SHUT={0:'Two curtains start and end the exposure, with a click. They cross the sensor in about '+shTxt(CT)+' s.',1:'Silent, and nothing wears out. The rows are read one after another in '+shTxt(RO)+' s, so fast motion can lean. Try it on the propeller.'};
@@ -2263,8 +2404,7 @@ const SHUT={0:'Two curtains start and end the exposure, with a click. They cross
 function renderBodyUI(b=S.body){
  const ml=b==='m';document.querySelectorAll('[data-body]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.body===b)));
  $('#hT').textContent=ml?'How a mirrorless camera works':'How a DSLR works';$('#app').classList.toggle('ml',ml);
- $('[data-mode="lv"]').textContent=ml?'Rear screen':'Live view';
- $('#badge').textContent=(ml?(S.mode==='vf'?'Viewfinder':'Rear screen'):'Live view')+' · exposure preview';
+ $('#badge').textContent=(ml&&S.mode==='vf'?'Viewfinder':'Rear screen')+' · exposure preview';
  $('#eshC').hidden=!ml;document.querySelectorAll('[data-esh]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.esh===(S.esh?'1':'0'))));$('#eshH').textContent=SHUT[S.esh?1:0];
 }
 const ioDisp=new IntersectionObserver(es=>{dispVis=es[0].isIntersecting;});ioDisp.observe(dispBox);
@@ -2272,9 +2412,12 @@ const ioDisp=new IntersectionObserver(es=>{dispVis=es[0].isIntersecting;});ioDis
 /* ---------- taking a photo ---------- */
 const halton=(i,b)=>{let f=1,r=0;while(i>0){f/=b;r+=f*(i%b);i=Math.floor(i/b);}return r;};
 const mkC=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
+// What the photo is of: the subject you aimed at while it is in the picture and the AF point has not been moved off it;
+// otherwise what the AF point is on; otherwise the subject nearest the middle of the picture.
 function subjectName(){
- if(afName)return afName;
  const f=V(0,0,-1).applyQuaternion(dslrCam.getWorldQuaternion(new T.Quaternion())),o=dslrCam.getWorldPosition(V());let best='Landscape',ba=vfov()*.6;
+ const s=aimKey&&SUBJ[aimKey];if(s&&!S.afx&&!S.afy&&!(s.sky&&LIT.el>-2)&&f.angleTo(s.p.clone().sub(o))<ba)return s.name;
+ if(afName)return afName;
  for(const k in SUBJ){if(SUBJ[k].sky&&LIT.el>-2)continue;const a=f.angleTo(SUBJ[k].p.clone().sub(o));if(a<ba){ba=a;best=SUBJ[k].name;}}return best;
 }
 // Renders the exposure as several sub-frames spread over the shutter time (motion blur) with
@@ -2346,12 +2489,12 @@ const steps=()=>{const ml=ML(),es=ml&&S.esh,lv=ml||S.mode==='lv';return[
 function pressBtn(){tween(.08,e=>{btn.position.y=.035-.012*e;}).then(()=>tween(.15,e=>{btn.position.y=.023+.012*e;}));}
 async function shoot(){
  if(busy||swapping||relocating)return;if(moveMode)setMoveMode(false);toLive();busy=true;
- const sb=$('#shutter');sb.disabled=true;sb.textContent='Working…';
+ shutterBusy(true,'Working…');
  const k=S.slow&&!RM?1:.14,ml=ML(),es=ml&&S.esh,lv=ml||S.mode==='lv',ST=steps();
  const cap=(i,t)=>capSet((i+1)+' of 10 · '+ST[i][0],t||ST[i][1],(i+1)/10);
  pressBtn();const T0=wt;
  cap(0,S.af?null:'Manual focus: the lens stays at '+fdTxt()+'.');
- if(S.af){afBeamOn=ml||R.mirror<.5;await doAF(.7*k);if(afNear)cap(0,'Too close: this lens focuses only down to '+mTxt(L().minF)+', so the subject will be soft.');await wait((afNear?1.2:.2)*k);afBeamOn=false;}else await wait(.5*k);
+ if(S.af){afBeamOn=ml||R.mirror<.5;await doAF(.7*k);cap(0,afNear?'Too close: this lens focuses only down to '+mTxt(L().minF)+', so the subject will be soft.':S.fd>=60?'The lens focuses at infinity.':'The lens focuses '+(afName?'on the '+afName.toLowerCase()+', ':'at ')+mTxt(S.fd)+(afName?' away.':'.'));await wait((afNear?1.2:.2)*k);afBeamOn=false;}else await wait(.5*k);
  cap(1,lv&&!ml?'In live view the mirror is already up. The shutter closes first, ready for the exposure.':null);
  if(lv&&!es){G.front=0;spd.front=.35*k;await wait(.4*k);}
  dmode='black';dispBox.classList.add('dev');$('#dmsg').textContent=es?'':lv?'Shutter closed':'Mirror up: viewfinder dark';
@@ -2373,7 +2516,7 @@ async function shoot(){
  photos.unshift(ph);renderStrip();devStage='result';dmode='result';
  lcdTex=ph.tex;lcdUntil=performance.now()+6000;
  capSet('Saved '+ph.name,ph.kb+' KB JPEG, '+ph.w+' × '+ph.h+' pixels. Open it, or go back to the camera.',1);
- $('#res').hidden=false;busy=false;sb.disabled=false;sb.textContent='Take photo';drawInfo();
+ $('#res').hidden=false;busy=false;shutterBusy(false);drawInfo();
 }
 function sampleShot(){if(busy||swapping||photos.length)return;const m=measure();S.fd=Math.max(m.d,L().minF);afName=m.name;const ph=capture();ph.sample=true;photos.unshift(ph);renderStrip();onSet();}
 
@@ -2418,23 +2561,52 @@ function openLB(i){
  const dl=$('#lbMeta');dl.textContent='';
  [['Subject',m.subject],['Camera',m.cam],['Lens',m.lens||LENS.zoom.name],['Focal length',m.fl+' mm'],['Aperture','f/'+m.ap],['Shutter',m.sh+' s'],['ISO',String(m.iso)],['Focus',m.fd],['Exposure',(m.ev<-.04?'−':'+')+Math.abs(m.ev).toFixed(1)+' EV'],['White balance',m.wb],['Light',m.light],['File',p.w+' × '+p.h+', '+p.kb+' KB'],['Taken',m.time]].filter(r=>r[1]!=null).forEach(([k,v])=>{const a=document.createElement('dt');a.textContent=k;const b=document.createElement('dd');b.textContent=v;dl.append(a,b);});
  drawHist(p.hist);$('#lbMsg').textContent='';$('#lbPrev').disabled=lbI===0;$('#lbNext').disabled=lbI===photos.length-1;
- $('#lb').hidden=false;$('#lbClose').focus();
+ const lb=$('#lb');if(lb.hidden){lb.hidden=false;lb.scrollTop=0;$('#lbClose').focus({preventScroll:true});} // opens at the top, also on a phone
+ if(!lb.contains(document.activeElement))$('#lbClose').focus({preventScroll:true}); // Newer or Older was pressed and is now disabled
 }
 function closeLB(){$('#lb').hidden=true;if(lbFrom&&lbFrom.focus)lbFrom.focus();}
 $('#lbPrev').onclick=()=>openLB(lbI-1);$('#lbNext').onclick=()=>openLB(lbI+1);$('#lbClose').onclick=closeLB;
 $('#lb').addEventListener('click',e=>{if(e.target===$('#lb'))closeLB();});
-$('#lbDel').onclick=()=>{photos.splice(lbI,1);renderStrip();if(!photos.length){closeLB();toLive();}else openLB(Math.min(lbI,photos.length-1));};
+// A message in the viewer, with an Undo button when undo is given; the button takes the focus, so a second Enter
+// undoes rather than deletes the next photo.
+function lbNote(t,undo){const m=$('#lbMsg');m.textContent=t;if(!undo)return;const b=document.createElement('button');b.type='button';b.textContent='Undo';b.onclick=undo;m.append(b);b.focus();}
+$('#lbDel').onclick=()=>{
+ const i=lbI,ph=photos.splice(i,1)[0];renderStrip();
+ const undo=()=>{photos.splice(Math.min(i,photos.length),0,ph);renderStrip();openLB(i);lbNote(ph.name+' is back on the card.');};
+ if(photos.length){openLB(Math.min(i,photos.length-1));lbNote('Deleted '+ph.name+'.',undo);return;}
+ closeLB();toLive();capSet('Photo deleted',ph.name+' is gone from the card.',0,['Undo',undo]);$('#capB').focus();
+};
+$('#lbSave').onclick=()=>{const p=photos[lbI],a=document.createElement('a');a.href=p.url;a.download=p.name;document.body.append(a);a.click();a.remove();lbNote('Downloading '+p.name+'.');};
 $('#lbCopy').onclick=()=>{
  const p=photos[lbI];
  const blob=new Promise(res=>{const im=new Image();im.onload=()=>{const c=mkC(im.naturalWidth,im.naturalHeight);c.getContext('2d').drawImage(im,0,0);c.toBlob(res,'image/png');};im.src=p.url;});
- try{navigator.clipboard.write([new ClipboardItem({'image/png':blob})]).then(()=>{$('#lbMsg').textContent='Copied. Paste it into any app.';},()=>{$('#lbMsg').textContent='Copying is blocked here. Right-click or long-press the photo to save it.';});}
- catch(e){$('#lbMsg').textContent='Copying is blocked here. Right-click or long-press the photo to save it.';}
+ try{navigator.clipboard.write([new ClipboardItem({'image/png':blob})]).then(()=>{$('#lbMsg').textContent='Copied. Paste it into any app.';},()=>{$('#lbMsg').textContent='Copying is blocked here. Use Download instead.';});}
+ catch(e){$('#lbMsg').textContent='Copying is blocked here. Use Download instead.';}
 };
 
 /* ---------- events ---------- */
-document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k||!CTL[k])return;CTL[k].set(+e.target.value);onSet();});
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k||!CTL[k])return;const a0=S.ap;CTL[k].set(+e.target.value);onSet();
+ if(k in XN){lastSet=k;if(ovf())ovfNote();}
+ else if(k==='fl'&&S.ap!==a0)capSet('Aperture now f/'+AP[S.ap],'At '+Math.round(S.fl)+' mm this lens opens only to f/'+AP[S.ap]+'. Less light gets in, so the picture gets darker.',0);});
+// The optical viewfinder shows the scene as the eye sees it, so exposure and colour changes do not show in it.
+const ovfNote=()=>capSet('Not shown in the viewfinder','The optical viewfinder shows the scene as your eye sees it. The rear screen shows the exposure and the colours of the photo.',0,['Use the rear screen',()=>setMode('lv')]);
 $('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-part]');if(b)selectPart(b.dataset.part);});
-$('#cCtl').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;if(a==='tour')selectPart(parts()[0].id);else{partVal(P[a],'do')();renderCard();}});
+$('#cCtl').addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g){goCtl(g.dataset.go);return;}const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;if(a==='tour')selectPart(parts()[0].id);else{partVal(P[a],'do')();renderCard();}});
+$('#pAll').onclick=()=>setPlist($('#plist').hidden);
+$('#pL').onclick=()=>pPage(-1);$('#pR').onclick=()=>pPage(1);
+// a click leaves the focus where it was: an arrow that greys out at the end would drop it to the page
+for(const b of[$('#pL'),$('#pR')])b.onmousedown=e=>e.preventDefault();
+pRow.addEventListener('scroll',pEnds,{passive:true});new ResizeObserver(pEnds).observe(pRow);
+// a mouse wheel turns vertically, so its turns slide the row sideways
+pRow.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)<=Math.abs(e.deltaX)||pRow.scrollWidth<=pRow.clientWidth)return;e.preventDefault();pRow.scrollLeft+=e.deltaY;},{passive:false});
+// A mouse drag slides the row. A drag that moved more than 5 px does not also press the part it ends on.
+let pDrag=null;
+pRow.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&!e.button)pDrag={x:e.clientX,l:pRow.scrollLeft,m:false};});
+addEventListener('pointermove',e=>{if(!pDrag)return;const dx=e.clientX-pDrag.x;if(!pDrag.m&&Math.abs(dx)<5)return;if(!pDrag.m){pDrag.m=true;pRow.classList.add('drag');}pRow.scrollLeft=pDrag.l-dx;});
+addEventListener('pointerup',()=>{if(!pDrag)return;const m=pDrag.m;pDrag=null;pRow.classList.remove('drag');if(!m)return;
+ const eat=e=>{e.stopPropagation();e.preventDefault();};pRow.addEventListener('click',eat,true);setTimeout(()=>pRow.removeEventListener('click',eat,true),0);});
+$('#cClose').onclick=()=>{selectPart(null);setCardMin(true);$('#cOpen').focus();};
+$('#cOpen').onclick=()=>{setCardMin(false);$('#cClose').focus();};
 $('#prev').onclick=()=>{const ps=parts(),i=ps.indexOf(P[sel]);if(i>0)selectPart(ps[i-1].id);};
 $('#next').onclick=()=>{const ps=parts(),i=ps.indexOf(P[sel]);if(i<ps.length-1)selectPart(ps[i+1].id);};
 $('#aim').addEventListener('click',e=>{const b=e.target.closest('[data-aim]');if(b)aimAt(SUBJ[b.dataset.aim].p,false,b.dataset.aim);});
@@ -2447,13 +2619,15 @@ $('#tRays').onclick=()=>setRays(!S.rays);
 $('#tMove').onclick=()=>setMoveMode(!moveMode);
 $('#vWorld').onclick=()=>fly(V(0,1.2,-.5),V(-15,13,15));
 $('#vCam').onclick=()=>viewFrom([0,.05,-.3],[-2.7,1,1.3]);
-$('#shutter').onclick=()=>shoot();
-$('#afBtn').onclick=()=>{if(swapping)return;toLive();doAF();};
+$('#shutter').onclick=$('#sbShoot').onclick=()=>shoot();
+new IntersectionObserver(es=>{$('#sbar').classList.toggle('off',es[0].isIntersecting);}).observe($('.shoot'));
+$('#afBtn').onclick=()=>{if(swapping||busy)return;toLive();doAF().then(afReport);};
+$('#capB').onclick=()=>{const f=capFn;if(f)f();};
 $('#slow').onchange=e=>{S.slow=e.target.checked;};
 $('#fix').onclick=balance;
 $('#tods').addEventListener('click',e=>{const b=e.target.closest('[data-tod]');if(b)goTime(TODS[b.dataset.tod][1]);});
 $('#play').onclick=()=>{S.play=!S.play;todId++;renderLightUI();};
-$('#wbs').addEventListener('click',e=>{const b=e.target.closest('[data-wb]');if(b){S.wb=b.dataset.wb;renderLightUI();onSet();}});
+$('#wbs').addEventListener('click',e=>{const b=e.target.closest('[data-wb]');if(b){S.wb=b.dataset.wb;renderLightUI();onSet();if(ovf())ovfNote();}});
 $('#resView').onclick=()=>openLB(0);
 $('#resBack').onclick=()=>toLive();
 // W A S D move the view over the world while they are held (see walk). e.code is the key's place, so any keyboard layout works.
@@ -2465,13 +2639,29 @@ addEventListener('keydown',e=>{
  if(/^Key[WASD]$/.test(e.code)&&!typing&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();walkKeys.add(e.code);flyId++;return;}
  if(tg==='input'||tg==='textarea'||tg==='select')return;
  if(e.key===' '&&tg!=='button'){e.preventDefault();shoot();}
- else if(e.key==='Escape'){if(moveMode)setMoveMode(false);else selectPart(null);}
- else if(e.key.startsWith('Arrow')&&tg!=='button'&&!swapping){e.preventDefault();track=null;const k=e.key.slice(5);if(k==='Left')S.yaw+=.04;if(k==='Right')S.yaw-=.04;if(k==='Up')S.pitch=clamp(S.pitch+.03,-.6,.7);if(k==='Down')S.pitch=clamp(S.pitch-.03,-.6,.7);pendingAF=S.af;toLive();}
+ else if(e.key==='Enter'&&e.target===dispBox&&!busy&&!swapping){toLive();doAF().then(afReport);}
+ else if(e.key==='Escape'){if(moveMode)setMoveMode(false);else if(!$('#plist').hidden){setPlist(false);$('#pAll').focus();}else if(!cardMin){const f=$('#card').contains(document.activeElement);selectPart(null);setCardMin(true);if(f)$('#cOpen').focus();}}
+ else if(e.key.startsWith('Arrow')&&tg!=='button'&&!swapping){e.preventDefault();track=null;setAimKey(null);const k=e.key.slice(5);if(k==='Left')S.yaw+=.04;if(k==='Right')S.yaw-=.04;if(k==='Up')S.pitch=clamp(S.pitch+.03,-.6,.7);if(k==='Down')S.pitch=clamp(S.pitch-.03,-.6,.7);pendingAF=S.af;toLive();}
 });
 
 addEventListener('keyup',e=>walkKeys.delete(e.code));
+// A row of buttons is one Tab stop: the pressed button, or the first. The arrow keys, Home and End move inside it.
+function rove(g){
+ const sync=()=>{const bs=[...g.querySelectorAll('button')],on=bs.find(b=>b.getAttribute('aria-pressed')==='true')||bs[0];bs.forEach(b=>{b.tabIndex=b===on?0:-1;});};
+ new MutationObserver(sync).observe(g,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed']});sync();
+ g.addEventListener('keydown',e=>{
+  const k=e.key,n=k==='ArrowRight'||k==='ArrowDown'?1:k==='ArrowLeft'||k==='ArrowUp'?-1:0;if(!n&&k!=='Home'&&k!=='End')return;
+  const bs=[...g.querySelectorAll('button')].filter(b=>b.offsetParent),i=bs.indexOf(document.activeElement);if(i<0)return;
+  e.preventDefault();const j=k==='Home'?0:k==='End'?bs.length-1:(i+n+bs.length)%bs.length;bs.forEach(b=>{b.tabIndex=-1;});bs[j].tabIndex=0;bs[j].focus();});
+}
+['#aim','#lenses','#tods','#wbs','#chips'].forEach(s=>rove($(s)));
+$('.skip').onclick=e=>{e.preventDefault();$('#shutter').scrollIntoView({block:'nearest'});$('#shutter').focus();};
 addEventListener('blur',()=>walkKeys.clear()); // a key let go in another window
 // moves the view and the point it turns round together, level with the ground, faster when the view is far out
+// A close view of the camera turns with it as it aims, so you keep seeing it from the same side.
+function followYaw(d){
+ const p=rig.position;if(!d||orbiting||relocating||cam.position.distanceTo(p)>6||controls.target.distanceTo(p)>3)return;
+ const c=Math.cos(d),s=Math.sin(d),r=v=>{const x=v.x-p.x,z=v.z-p.z;v.x=p.x+x*c+z*s;v.z=p.z-x*s+z*c;};r(cam.position);r(controls.target);}
 function walk(dt){
  const f=V().subVectors(controls.target,cam.position).setY(0);if(f.lengthSq()<1e-6)f.set(0,0,-1);f.normalize();
  const k=walkKeys,m=f.clone().multiplyScalar(k.has('KeyW')-k.has('KeyS')).add(V(-f.z,0,f.x).multiplyScalar(k.has('KeyD')-k.has('KeyA')));
@@ -2493,11 +2683,10 @@ const TIP={
  // by button id
  id:{tCut:'Cut the camera body open to show the parts inside. Press again to close it.',
  tMove:'Pick a new spot for the tripod, on open grass or sand. Press again to stop.',
- fix:'Set the shutter, ISO and aperture so the photo matches the light meter.',
- lbDel:'Delete this photo from the card. You cannot undo this.'},
+ fix:()=>'Change the exposure settings so the photo matches the light meter.'+(lastSet?' It keeps the '+XN[lastSet]+' you changed last.':'')},
  body:{d:'Show a camera with a mirror and an optical viewfinder.',m:'Show a camera with no mirror. The sensor feeds a small screen in the viewfinder.'},
  mode:{vf:()=>ML()?'See the live picture on the small screen in the viewfinder.':'Look through the optical viewfinder, by way of the mirror.',
-  lv:()=>ML()?'See the live picture on the rear screen.':'Lift the mirror and see the live picture on the rear screen.'},
+  lv:()=>ML()?'See the live picture on the rear screen.':'Lift the mirror and see the live picture on the rear screen. This is called live view.'},
  esh:{0:'Use the two shutter curtains. Fast motion stays straight.',1:'Use the silent electronic shutter. Fast motion can lean.'},
  wb:{auto:'Let the camera correct the colour of the light.',day:'Set the colours for the midday sun.',shade:'Make the colours warmer, for shade, cloud or blue hour.',tung:'Make the colours cooler, for warm lamp light.'},
  // the action button on a part's card, by part
@@ -2506,7 +2695,7 @@ const TIP={
   processor:'Take a photo and watch the data go to the processor and the card.'}};
 function tipText(b){
  const d=b.dataset;
- if(TIP.id[b.id])return TIP.id[b.id];
+ if(TIP.id[b.id])return val(TIP.id[b.id]);
  if(d.body)return TIP.body[d.body];
  if(d.mode)return val(TIP.mode[d.mode]);
  if(d.esh)return TIP.esh[d.esh];
@@ -2553,7 +2742,11 @@ addEventListener('scroll',closeTip,true);addEventListener('resize',closeTip);
 
 /* ---------- sizes ---------- */
 let vw=1,vh=1;
-const roView=new ResizeObserver(()=>{vw=Math.max(1,view.clientWidth);vh=Math.max(1,view.clientHeight);renderer.setSize(vw,vh,false);cam.aspect=vw/vh;cam.updateProjectionMatrix();});roView.observe(view);
+const roView=new ResizeObserver(()=>{vw=Math.max(1,view.clientWidth);vh=Math.max(1,view.clientHeight);renderer.setSize(vw,vh,false);cam.aspect=vw/vh;cam.updateProjectionMatrix();frameShift();applyShift();});roView.observe(view);
+new ResizeObserver(frameShift).observe($('#card'));
+const ttlEl=$('.ttl');new ResizeObserver(()=>{stageEl.style.setProperty('--toph',Math.round(ttlEl.getBoundingClientRect().bottom-stageEl.getBoundingClientRect().top)+'px');}).observe(ttlEl);
+// the room the camera back takes at the top of the panel, kept clear when a slider is scrolled into view
+const backEl=$('#camback');new ResizeObserver(()=>{$('#panel').style.setProperty('--cbh',getComputedStyle(backEl).position==='sticky'?backEl.offsetHeight+'px':'0px');}).observe(backEl);
 const roDisp=new ResizeObserver(()=>{const pr=Math.min(devicePixelRatio,2),w=Math.max(60,Math.round(dispBox.clientWidth*pr));disp.width=w;disp.height=Math.round(w/1.5);const lw=clamp(w,360,960),lh=Math.round(lw/1.5);if(liveL.width!==lw){liveL.setSize(lw,lh);liveH.setSize(Math.round(lw*1.5),Math.round(lh*1.5));}});roDisp.observe(dispBox);
 
 /* ---------- per-frame ---------- */
@@ -2578,7 +2771,10 @@ function updateBeams(ts){
  if(dOn){DB[0].set([V(.1,A,.15+z),V(.33,-.2,.15+z),V(.55,-.26,.04+z)]);DB[1].set([V(.33,-.2,.15+z),V(-.1,-.1,.2+z)]);}
  const live=ml&&on&&open&&dmode==='live',evf=S.mode==='vf';FB.show(live);EB.forEach(b=>b.show(live&&evf));
  if(live){FB.set([V(0,A,.15+z),V(.33,-.2,.15+z),evf?V(0,EVY,-.25):V(-.14,-.1,.2+z)]);FB.tick(ts*.6);if(evf)EB.forEach(b=>b.tick(ts));}
+ const lk=(on?1:0)|(afOn?2:0)|(dOn||live?4:0);if(lk!==legK){legK=lk;legEls.forEach((e,i)=>{e.hidden=!(lk>>i&1);});legEl.hidden=!lk;}
 }
+// the legend names only the kinds of line on screen: light, autofocus, image data
+const legEl=$('.legend'),legEls=[...legEl.children];let legK=-1;
 function highlight(ts){
  for(const p of PARTS){const k=p.id===sel?.5+.22*Math.sin(ts*4):p.id===hover?.32:0;if(!k&&!p.lit)continue;p.lit=!!k;
   for(const m of p.meshes){if(m.userData.noHi||!m.material.emissive)continue;if(k)m.material.emissive.setRGB(.95*k,.18*k,.12*k);else m.material.emissive.copy(m.userData.e0);}}
@@ -2612,9 +2808,10 @@ function loop(now){
  for(const t of tweens){const p=Math.min(1,(now-t.t0)/t.d);t.fn(p);if(p>=1){tweens.delete(t);t.res();}}
  setWorld(wt);
  // a moving subject: keep turning toward it, and once on it, follow without lag
+ const y0=aimYaw;
  if(track&&!swapping){point(trackP());if(Math.abs(S.yaw-aimYaw)<.06&&Math.abs(S.pitch-aimPitch)<.06){aimYaw=S.yaw;aimPitch=S.pitch;}}
  aimYaw+=(S.yaw-aimYaw)*Math.min(1,dt*5);aimPitch+=(S.pitch-aimPitch)*Math.min(1,dt*5);
- rig.rotation.y=aimYaw;tilt.rotation.x=aimPitch;
+ rig.rotation.y=aimYaw;tilt.rotation.x=aimPitch;followYaw(aimYaw-y0);
  if(pendingAF&&!busy&&Math.abs(S.yaw-aimYaw)<.003&&Math.abs(S.pitch-aimPitch)<.003){pendingAF=false;doAF();}
  for(const k in R){const d=G[k]-R[k],st=dt/Math.max(.02,spd[k]);R[k]+=Math.abs(d)<=st?d:Math.sign(d)*st;}
  const mu=ease(R.mirror);mirG.rotation.x=mu*Math.PI/4;subG.rotation.x=lerp(3*Math.PI/4,Math.PI/4,mu);subG.position.lerpVectors(SUB0,SUB1,mu);
@@ -2641,6 +2838,7 @@ function loop(now){
  updateBeams(ts);highlight(ts);
  if(hoverDirty){hoverDirty=false;doHover();}
  if(walkKeys.size)walk(dt);
+ if(shiftC!==shiftT){shiftC=RM?shiftT:shiftC+(shiftT-shiftC)*Math.min(1,dt*6);if(Math.abs(shiftT-shiftC)<.5)shiftC=shiftT;applyShift();}
  controls.update();
  const afb=$('#afb');afb.style.left=(S.afx+1)*50+'%';afb.style.top=(1-S.afy)*50+'%';afb.classList.toggle('ok',now-afOk<900);
  renderer.shadowMap.needsUpdate=true;
@@ -2664,9 +2862,9 @@ function boot(data){
  clampSettings();attachBody(S.body);attachLens(S.lens);zext=LS().ext();renderParts();renderLensUI();updateLight();updateEnv(performance.now());renderLightUI();
  if(Array.isArray(data.photos))photos=data.photos.filter(p=>p&&typeof p.url==='string'&&p.url.startsWith('data:image/')&&p.meta&&p.hist);
  shotNo=1+photos.reduce((m,p)=>Math.max(m,parseInt(String(p.name).slice(4),10)||0),0);
- if(data.S){aimYaw=S.yaw;aimPitch=S.pitch;}else aimAt(SUBJ.windmill.p,true);
+ if(data.S){aimYaw=S.yaw;aimPitch=S.pitch;}else aimAt(SUBJ.windmill.p,true,'windmill');
  setMode(S.mode,true);setCut(S.cut);setRays(S.rays);$('#slow').checked=S.slow;
- renderStrip();renderCard();onSet();
+ renderStrip();renderCard();onSet();capSet('Ready',READY,0);
  if(document.fonts)document.fonts.ready.then(drawInfo);
  requestAnimationFrame(loop);
  setTimeout(()=>{if(!data.S)doAF(0);if(!photos.length)setTimeout(sampleShot,250);},350);
