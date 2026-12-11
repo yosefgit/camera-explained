@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .stage{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(120% 90% at 42% 30%,#ffffff 25%,#e6e6e2 100%)} /* the studio round the world is daylight, so it stays light in the dark theme too */
 .stage::before{content:'';position:absolute;inset:0;z-index:-1;background:radial-gradient(120% 90% at 42% 30%,#263150 0%,#090c16 100%);opacity:var(--dim,0);pointer-events:none} /* the studio dims with the daylight, behind everything on the stage */
 .view{position:absolute;inset:0;cursor:grab}
-@media (pointer:coarse){.kb{display:none}} /* a phone or tablet has no keys to move with */
+@media (pointer:coarse){.kb{display:none}} /* a phone or tablet has no keys or mouse button for these */
 .view canvas{display:block;width:100%;height:100%}
 .top{position:absolute;top:16px;left:16px;right:16px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
 .top>*{pointer-events:auto}
@@ -143,6 +143,20 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:6px}
 .tip{position:absolute;z-index:3;pointer-events:none;background:var(--ink);color:var(--bg);font:600 14px/1 Barlow,sans-serif;padding:7px 10px;border-radius:6px;white-space:nowrap;transform:translate(14px,-140%)}
 .tip.l{transform:translate(calc(-100% - 14px),-140%)} /* to the left of the pointer near the right edge */
+/* the lens's zoom ring round the pointer while zooming from the world (see zoomBuild) */
+.zi{position:absolute;left:0;top:0;z-index:3;pointer-events:none;user-select:none;display:flex;flex-direction:column;align-items:center;gap:6px;transform:translateX(-50%);opacity:0;transition:opacity .15s}
+.zi.on{opacity:1}
+.zi.up{flex-direction:column-reverse}
+.zi svg{display:block;overflow:visible;filter:drop-shadow(0 2px 6px rgb(0 0 0/.35))}
+.zc-turn{transform-origin:80px 80px}
+.zc-body{fill:none;stroke:#151515;stroke-width:38}
+.zc-ribs{fill:none;stroke:#2b2b2b;stroke-width:10;stroke-dasharray:2.4 2.6} /* the rubber ribs */
+.zi line{stroke:#ececec;stroke-width:2}
+.zi text{fill:#ececec;font:600 12px Barlow,sans-serif}
+.zc-barrel{fill:none;stroke:#2e2f31;stroke-width:8}
+.zi .zc-idx{stroke:#fff} /* the index line on the barrel */
+.zc-v{margin:0;padding:6px 10px;border-radius:6px;text-align:center;background:linear-gradient(#3b3c3e,#232425);color:#fff;font:600 15px/1.25 Barlow,sans-serif;white-space:nowrap;box-shadow:0 2px 10px rgb(0 0 0/.35)}
+.zc-v small{font-weight:500;font-size:12px;color:#c4c4c4}
 .btip{position:fixed;z-index:30;max-width:min(280px,calc(100vw - 8px));pointer-events:none;background:var(--ink);color:var(--bg);font:500 14px/1.35 Barlow,sans-serif;padding:7px 10px;border-radius:6px;box-shadow:0 0 0 1px var(--line),0 2px 8px rgb(0 0 0/.18);animation:btipIn .1s ease-out} /* the ring keeps its edge on the dark night stage */
 .lb:not([hidden])~.btip{background:#f2f2ef;color:#121314} /* light on the dark photo viewer */
 @keyframes btipIn{from{opacity:0;transform:translateY(3px)}}
@@ -290,7 +304,7 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 @media (max-width:600px){.ttl{padding:10px 14px 12px}.ttl p{font-size:14px}.readout{font-size:16px;padding:8px 10px}.meter{flex-basis:72px}}
 @media (max-height:640px){.camback{position:static;margin:0;padding:0;border:0}} /* too short to keep it in view and still scroll the rest */
 /* Less motion (RM in the script): from the device setting, or as set in Settings */
-.rm .bar i,.rm .more>summary::after,.rm .tog::before,.rm .tog::after,.rm .sw{transition:none}.rm .btip,.rm .ctl.flash{animation:none}
+.rm .bar i,.rm .more>summary::after,.rm .tog::before,.rm .tog::after,.rm .sw,.rm .zi{transition:none}.rm .btip,.rm .ctl.flash{animation:none}
 </style>
 </head>
 <body>
@@ -299,7 +313,7 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 <section class="stage" aria-label="3D camera model">
  <div class="view" id="view"><p class="load" id="load" role="status">Loading the 3D scene…</p></div>
  <header class="top">
-  <div class="ttl"><h1 id="hT">How a DSLR works</h1><p class="hint">Drag to turn the scene, scroll to zoom<span class="kb">, and use W A S D to move</span>. Click any part of the camera, or click the little world to aim at it.</p><p class="hint touch">Drag to turn, pinch to zoom. Tap a part of the camera, or tap the world to aim at it.</p>
+  <div class="ttl"><h1 id="hT">How a DSLR works</h1><p class="hint">Drag to turn the scene, scroll to zoom<span class="kb">, and use W A S D to move</span>.<span class="kb"> Hold the mouse button or <span id="altK">Alt</span> and scroll to zoom the lens.</span> Click any part of the camera, or click the little world to aim at it.</p><p class="hint touch">Drag to turn, pinch to zoom. Tap a part of the camera, or tap the world to aim at it.</p>
    <div class="seg" role="group" aria-label="Camera type"><button type="button" data-body="d" aria-pressed="true">DSLR</button><button type="button" data-body="m" aria-pressed="false">Mirrorless</button></div></div>
   <div class="tools" role="group" aria-label="3D view">
    <div class="tgrp"><button id="vWorld" type="button">Overview</button><button id="vCam" type="button">Back to camera</button></div>
@@ -308,6 +322,7 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
   <button class="setB" id="setB" type="button" aria-label="Settings" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.7 9.9L22.4 10.5L22.4 13.5L19.7 14.1L18.9 16.0L20.4 18.3L18.3 20.4L16.0 18.9L14.1 19.7L13.5 22.4L10.5 22.4L9.9 19.7L8.0 18.9L5.7 20.4L3.6 18.3L5.1 16.0L4.3 14.1L1.6 13.5L1.6 10.5L4.3 9.9L5.1 8.0L3.6 5.7L5.7 3.6L8.0 5.1L9.9 4.3L10.5 1.6L13.5 1.6L14.1 4.3L16.0 5.1L18.3 3.6L20.4 5.7L18.9 8.0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
  </header>
  <div class="tip" id="tip" hidden></div>
+ <div class="zi" id="zoomI" aria-hidden="true"></div>
  <div class="legend" aria-hidden="true"><span><i style="--c:#ff9f0a"></i>Light</span><span><i style="--c:#ff3b30"></i>Autofocus</span><span><i style="--c:#3fa9ff"></i>Image data</span></div>
  <article class="card" id="card" aria-labelledby="cName">
   <button class="cx" id="cClose" type="button" aria-label="Hide the parts card"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
@@ -2109,7 +2124,9 @@ function updateEnv(now){if(!envDirty||now-envAt<180)return;envDirty=false;envAt=
 /* ---------- state for the moving mechanics ---------- */
 const R={mirror:0,front:0,rear:0},G={mirror:0,front:0,rear:0},spd={mirror:.45,front:.5,rear:.5};
 let track=null,bodySwap=false,wt=0,aimYaw=0,aimPitch=0,zext=0,irisN=2.8,pendingAF=false,afOk=0,stopDown=false,afBeamOn=false,dataOn=false,procGlow=0,ledOn=false,lcdUntil=0,lcdTex=null,dmode='live',devStage='',devP=0,curPh=null,dispVis=true;
-const beamPt=V(0,2.4,-7);
+// where the light rays start: the point the camera aims at, in the camera's own frame, so between two measurements
+// it turns with the camera instead of trailing behind it
+const beamPt=V(0,A,-7);
 const VFP=[[0,0],[0,.52],[0,-.52],[-.52,0],[.52,0],[-.34,.27],[.34,.27],[-.34,-.27],[.34,-.27]]; // 9 viewfinder AF points
 const tweens=new Set();
 function tween(dur,fn){return new Promise(res=>{if(dur<=0){fn(1);res();return;}tweens.add({t0:performance.now(),d:dur*1000,fn,res});});}
@@ -2417,6 +2434,64 @@ function doHover(){
  if(moveMode){const p=groundAt(ndc),s=p&&spotAt(p);if(s)showRing(s);else ring.visible=false;
   showTip(s&&(s.why||(s.home?'Bring the tripod home':'Set the tripod down here')),!s?'':s.why?'not-allowed':'pointer');return;}
  const h=pick(ndc);hover=h&&h.part||null;const txt=hover?partVal(P[hover],'name'):h&&h.subject?'Aim at the '+SUBJ[h.subject].name.toLowerCase():null;showTip(txt,txt?'pointer':'');}
+
+/* ---------- zooming the lens from the world ---------- */
+// Hold the left button or Option (Alt) over the world and turn the wheel: the lens zooms, as if the Focal length
+// slider moved, so everything the slider does follows. Option is the way on a trackpad, which cannot scroll while a
+// click is held. Until the button or the key is let go the scene does not turn, and letting go of the button is not
+// a click. zoomI, under the pointer, shows the focal length within the lens's range.
+const zoomI=$('#zoomI');
+$('#altK').textContent=/Mac/.test(navigator.platform)?'Option':'Alt'; // the key's name in the help text
+let wz=null; // the gesture: v, the slider value including the part of a step still to come; ctl, whether the scene
+            // could turn before; key, true when Option started it rather than the button
+// The lens's zoom ring seen from behind the camera, round the pointer. It carries the focal lengths printed on the
+// 3D ring (LGEO marks) and turns as the lens zooms, so the one in use sits at a fixed white line. The value is in a
+// label under it, or over it near the bottom of the view.
+const ZARC=180; // degrees of the ring for a lens's whole zoom range
+let zoomFor=null, // the lens the ring was built for
+ zoomA=0; // the angle the ring is drawn at: it follows the lens in the frame loop (zoomTurn)
+function zoomPlace(x,y){
+ const s=zoomI.offsetParent.getBoundingClientRect(),up=y-s.top+80+zoomI.lastChild.offsetHeight+14>s.height;
+ zoomI.classList.toggle('up',up);zoomI.style.left=x-s.left+'px';zoomI.style.top=y-s.top-(up?zoomI.offsetHeight-80:80)+'px';
+}
+function zoomBuild(){
+ const l=L(),zm=l.f[1]>l.f[0],u=f=>Math.log(f/l.f[0])/Math.log(l.f[1]/l.f[0]);zoomFor=S.lens;
+ // drawn round (80, 80): a clear hole for the pointer, the fixed barrel with its white line, and the ring
+ const marks=(zm?LGEO[S.lens].marks:[l.f[0]]).map(f=>`<g transform="rotate(${zm?(u(f)*ZARC).toFixed(1):0} 80 80)"><line x1="80" y1="42" x2="80" y2="37"/><text x="80" y="27" text-anchor="middle" dominant-baseline="central">${f}</text></g>`).join('');
+ zoomI.innerHTML=`<svg viewBox="0 0 160 160" width="160" height="160"><g class="zc-turn"><circle class="zc-body" cx="80" cy="80" r="55"/><circle class="zc-ribs" cx="80" cy="80" r="69"/>${marks}</g>`
+  +`<circle class="zc-barrel" cx="80" cy="80" r="32"/><line class="zc-idx" x1="80" y1="51" x2="80" y2="42"/></svg><p class="zc-v"></p>`;
+}
+function zoomShow(x,y){
+ if(zoomFor!==S.lens)zoomBuild();
+ const fresh=!zoomI.classList.contains('on'),dial=zoomI.querySelector('.zc-turn');
+ zoomI.lastChild.innerHTML=`${Math.round(S.fl)} mm <small>· ${Math.round(hfov())}°</small>`+(L().f[1]>L().f[0]?'':'<br><small>This lens does not zoom</small>');
+ if(fresh){zoomA=-zk()*ZARC;dial.style.transform=`rotate(${zoomA}deg)`;} // a ring that shows again starts where the lens is
+ zoomI.classList.add('on');zoomPlace(x,y);
+}
+// Turns the ring toward the lens's focal length. It glides, but stays within 8° (less than a wheel notch) of it, so
+// a fast scroll does not leave it trailing behind.
+function zoomTurn(dt){
+ const t=-zk()*ZARC,a=RM?t:t+clamp(zoomA-t,-8,8)*Math.exp(-dt/.04);
+ if(Math.abs(a-zoomA)<.01)return;zoomA=a;zoomI.querySelector('.zc-turn').style.transform=`rotate(${a.toFixed(2)}deg)`;
+}
+view.addEventListener('wheel',e=>{
+ const press=!!(pdn&&e.buttons&1); // a press that began on the world
+ if(!wz&&!((press||e.altKey)&&e.target===renderer.domElement))return; // and the cursor is over the world
+ e.preventDefault();e.stopImmediatePropagation();
+ const i=$('#cpfl');
+ if(!wz){wz={v:+i.value,ctl:controls.enabled,key:!press};controls.enabled=false;pdn=null;tip.hidden=true;}
+ if(!i.disabled){
+  wz.v=clamp(wz.v-e.deltaY*(e.deltaMode===1?40:e.deltaMode===2?800:1)*.05,0,100); // a wheel notch is 5 of the slider's 100 steps
+  const v=Math.round(wz.v);if(v!==+i.value){i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}));}
+ }
+ zoomShow(e.clientX,e.clientY);
+},{capture:true,passive:false});
+view.addEventListener('pointermove',e=>{if(wz)zoomPlace(e.clientX,e.clientY);});
+function zoomEnd(){if(!wz)return;controls.enabled=wz.ctl;wz=null;zoomI.classList.remove('on');}
+const zoomUp=()=>{if(wz&&!wz.key)zoomEnd();};
+addEventListener('pointerup',zoomUp);addEventListener('pointercancel',zoomUp);addEventListener('blur',zoomEnd);
+// preventDefault: on Windows and Linux, letting go of Alt alone would also open the browser's menu
+addEventListener('keyup',e=>{if(e.key==='Alt'&&wz&&wz.key){e.preventDefault();zoomEnd();}});
 
 /* ---------- moving the tripod ---------- */
 // In move mode a click on the world sets the tripod down there instead of aiming. A ring shows where its feet would
@@ -2936,7 +3011,7 @@ const roDisp=new ResizeObserver(()=>{const pr=Math.min(devicePixelRatio,2),w=Mat
 
 /* ---------- per-frame ---------- */
 function updateBeams(ts){
- const sub=camG.worldToLocal(beamPt.clone()),k=clamp(LG[S.lens].irisR/.1,.22,1),on=S.rays&&!swapping&&!bodySwap,ml=ML(),z=sensG.position.z;
+ const sub=beamPt.clone(),k=clamp(LG[S.lens].irisR/.1,.22,1),on=S.rays&&!swapping&&!bodySwap,ml=ML(),z=sensG.position.z;
  const LZ=LS().st.map(([z,f,fr])=>[-(z+(fr?zext:0)),f]);
  const I=V(0,A,ZS+z),down=!ml&&R.mirror<.5,open=R.front>.5&&R.rear<.5;
  [.16,0,-.16].forEach((o,i)=>{
@@ -2998,6 +3073,7 @@ function loop(now){
  if(track&&!swapping){point(trackP());if(Math.abs(S.yaw-aimYaw)<.06&&Math.abs(S.pitch-aimPitch)<.06){aimYaw=S.yaw;aimPitch=S.pitch;}}
  aimYaw+=(S.yaw-aimYaw)*Math.min(1,dt*5);aimPitch+=(S.pitch-aimPitch)*Math.min(1,dt*5);
  rig.rotation.y=aimYaw;tilt.rotation.x=aimPitch;followYaw(aimYaw-y0);
+ if(wz)zoomTurn(dt);
  if(pendingAF&&!busy&&Math.abs(S.yaw-aimYaw)<.003&&Math.abs(S.pitch-aimPitch)<.003){pendingAF=false;doAF();}
  for(const k in R){const d=G[k]-R[k],st=dt/Math.max(.02,spd[k]);R[k]+=Math.abs(d)<=st?d:Math.sign(d)*st;}
  const mu=ease(R.mirror);mirG.rotation.x=mu*Math.PI/4;subG.rotation.x=lerp(3*Math.PI/4,Math.PI/4,mu);subG.position.lerpVectors(SUB0,SUB1,mu);
@@ -3019,7 +3095,7 @@ function loop(now){
  camG.updateMatrixWorld();
  const n=V(1,0,0).transformDirection(camG.matrixWorld),o=V().setFromMatrixPosition(camG.matrixWorld);
  CLIP[0].normal.copy(n);CLIP[0].constant=S.cut?-n.dot(o)+.01:1e5; // keeps the camera's right half
- if(Math.floor(ts*15)!==Math.floor((ts-dt)*15)){const m=measure();beamPt.copy(m.point||dslrCam.localToWorld(V(0,0,-30)));
+ if(Math.floor(ts*15)!==Math.floor((ts-dt)*15)){const m=measure();beamPt.copy(camG.worldToLocal(m.point||dslrCam.localToWorld(V(0,0,-30))));
   if(track&&S.af&&!busy&&m.point){const d=Math.max(m.d,L().minF);afName=m.name;afNear=m.d<L().minF;if(Math.abs(d/S.fd-1)>.01){S.fd=d;sync();}}} // continuous AF while following
  updateBeams(ts);highlight(ts);
  if(hoverDirty){hoverDirty=false;doHover();}
