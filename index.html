@@ -305,6 +305,87 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 }
 @media (max-width:600px){.ttl{padding:10px 14px 12px}.ttl p{font-size:14px}.readout{font-size:16px;padding:8px 10px}.meter{flex-basis:72px}}
 @media (max-height:640px){.camback{position:static;margin:0;padding:0;border:0}} /* too short to keep it in view and still scroll the rest */
+/* The photo guide (6a-guide.js): a book over the 3D view, with the world showing all round it. The pages are paper in
+   both themes, as the studio round the world stays light. The script sets the book's size (--bw, --bh) and the text
+   size (--fs) from the room there is; .one shows one page at a time. */
+.tcol{flex:none;display:flex;flex-direction:column;gap:8px}
+.bookB{display:grid;place-items:center;width:44px;padding:0;background:var(--panel)}
+.bookB[aria-expanded=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.stage.bkon :is(.ttl,.tools,.card,.cpill,.legend){visibility:hidden} /* the book is in front; they come back when it closes */
+.vh{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.bookw{position:absolute;z-index:4;left:40px;right:76px;top:16px;bottom:22px;display:grid;place-items:center;pointer-events:none} /* clear of the Settings and guide buttons */
+.book{--ink:#2b2620;--mut:#6b6255;--line:#d3c5ad;--chip:#efe6d3;--panel:#fbf7ee;--bg:#fbf7ee;--red:#b3352b;color-scheme:light;color:var(--ink);
+ position:relative;width:var(--bw,800px);height:var(--bh,560px);padding:9px 11px;border-radius:8px 12px 12px 8px;pointer-events:auto;outline:none;
+ background:#5a2620 linear-gradient(150deg,rgb(255 255 255/.08),rgb(0 0 0/.14));
+ box-shadow:0 24px 50px -14px rgb(0 0 0/.5),0 3px 8px rgb(0 0 0/.25),inset 0 0 0 1px rgb(255 255 255/.07)}
+.book:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.bksp{position:relative;height:100%;display:grid;grid-template-columns:1fr 1fr;perspective:2600px}
+.book.one .bksp{grid-template-columns:1fr}
+.bksp::before{content:'';position:absolute;inset:2px -4px;border-radius:3px;background:#e7dcc6;box-shadow:0 0 0 1px #c9b996,inset 2px 0 0 #f3ecdd,inset -2px 0 0 #f3ecdd} /* the edges of the pages below */
+.pg{position:relative;overflow:hidden;background:var(--panel);font:var(--fs,15px)/1.45 'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif}
+.pg.l{border-radius:3px 0 0 3px;box-shadow:inset -22px 0 24px -18px rgb(70 45 20/.4)} /* the fold toward the spine */
+.pg.r{border-radius:0 3px 3px 0;box-shadow:inset 22px 0 24px -18px rgb(70 45 20/.4)}
+.pg.one{border-radius:3px;box-shadow:inset 12px 0 16px -12px rgb(70 45 20/.3)}
+.pgc{position:absolute;inset:0;overflow:auto;padding:1.9em 2.1em 3.4em;display:flex;flex-direction:column;touch-action:pan-y;overscroll-behavior:contain}
+.pgn{position:absolute;left:0;right:0;bottom:1em;margin:0;text-align:center;font-size:.82em;color:var(--mut);pointer-events:none}
+.pg h2,.pg h3{font-family:'Barlow Condensed',Barlow,sans-serif;font-weight:600;color:var(--ink);outline:none}
+.pg h2{font-size:2.5em;line-height:1;margin:0 0 .35em}
+.pg h3{font-size:2.05em;line-height:1;margin:0 0 .45em}
+.pg h4{font:700 .74em/1.2 Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--red);margin:1.15em 0 .4em}
+.pg p{margin:0 0 .6em}
+.bkick{font:600 .78em/1.2 Barlow,sans-serif!important;letter-spacing:.14em;text-transform:uppercase;color:var(--red)}
+.blead{font-size:1.07em;font-style:italic}
+.bnote{color:var(--mut);font-size:.92em;margin-top:auto!important}
+.bctl{list-style:none;margin:0;padding:0;display:grid;gap:.45em}
+.bctl b{font-family:Barlow,sans-serif;font-weight:600}
+.btoc{list-style:none;margin:.4em 0 0;padding:0;counter-reset:ch}
+.btocb{display:flex;align-items:baseline;gap:.4em;width:100%;min-height:2.6em;padding:0;border:0;border-radius:0;background:none;color:var(--ink);font:inherit;text-align:left;counter-increment:ch}
+.btocb::before{content:counter(ch);font:600 .8em Barlow,sans-serif;color:var(--red);min-width:1.4em}
+.btocb i{flex:1 1 auto;border-bottom:1px dotted var(--mut);translate:0 -.3em}
+.btocb .pn{font-variant-numeric:tabular-nums;color:var(--mut)}
+.btocb:hover span:first-child{text-decoration:underline;text-underline-offset:.15em}
+.bshots{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:.8em}
+.bshot{flex:1 1 0;min-height:0;margin:0;display:flex;flex-direction:column;gap:.4em}
+.bphw{flex:1 1 0;min-height:5em;container-type:size;display:grid;place-items:center}
+.bph{width:min(100cqw,150cqh - 15px);aspect-ratio:3/2;padding:5px;background:#fff;box-shadow:0 1px 2px rgb(70 45 20/.3),0 8px 16px -8px rgb(70 45 20/.45);display:grid}
+.bph img{width:100%;height:100%;object-fit:cover;display:block}
+.bph.dev{place-items:center;background:#fff linear-gradient(#e9e0cd,#e9e0cd) content-box;color:var(--mut);font-style:italic;font-size:.9em}
+.bshot figcaption{font-size:.86em;line-height:1.35;text-align:center;font-style:italic;padding:0 .5em}
+.bshot figcaption b{display:block;font:600 1.02em/1.3 Barlow,sans-serif;font-style:normal;font-variant-numeric:tabular-nums}
+.gset{flex:none;align-self:center;margin-top:.9em;min-height:40px;font-size:15px;background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.gset:hover{background:#4a4138;border-color:#4a4138}
+.btry{flex:none;font-size:.86em;color:var(--mut);text-align:center;margin:.55em 0 0!important}
+.btry b{font-family:Barlow,sans-serif;font-weight:600;color:var(--ink)}
+.bkx{position:absolute;top:-15px;right:-15px;z-index:3;width:38px;min-height:38px;padding:0;display:grid;place-items:center;background:var(--panel);border-color:var(--line);color:var(--ink);box-shadow:0 2px 8px rgb(0 0 0/.25)}
+.bkt{position:absolute;bottom:17px;z-index:3;width:38px;min-height:38px;padding:0;display:grid;place-items:center;background:var(--panel);border-color:var(--line);color:var(--ink)}
+.bkt.p{left:22px}.bkt.n{right:24px}
+.bkt[aria-disabled=true]{opacity:.3;cursor:default}
+/* a turning page (bkGo): a chain of strips, each turning on the edge of the one before it, so the paper bends. Each
+   strip has two faces: the page it leaves and, turned over, the page it brings. */
+.bleaf{position:absolute;top:0;bottom:0;left:50%;width:50%;z-index:2;transform-style:preserve-3d;pointer-events:none}
+.bleaf.l{left:0}
+.bleaf.one{left:0;width:100%}
+.bstrip{position:absolute;top:0;bottom:0;left:0;transform-style:preserve-3d;transform-origin:0 50%}
+.bleaf.l .bstrip{left:auto;right:0;transform-origin:100% 50%}
+.bsf{position:absolute;top:0;bottom:0;left:0;width:calc(100% + 1px);overflow:hidden;backface-visibility:hidden} /* 1 px over the next strip: no seam */
+.bleaf.l .bsf{left:auto;right:0}
+.bsf.back{transform:rotateY(180deg)}
+.bsf>.pg{position:absolute;top:0;bottom:0}
+.bsf .bshd{position:absolute;inset:0;z-index:2;opacity:0}
+.bshd.a{background:linear-gradient(90deg,rgb(58 38 20),rgb(58 38 20/0))}
+.bshd.b{background:linear-gradient(90deg,rgb(58 38 20/0),rgb(58 38 20))}
+.bcastw{position:absolute;top:0;bottom:0;z-index:1;overflow:hidden;pointer-events:none}
+.bcast{position:absolute;top:0;bottom:0;left:0;width:100px;transform-origin:0 0;opacity:0}
+.bcast.toR{background:linear-gradient(90deg,rgb(45 28 12/.6),rgb(45 28 12/0))}
+.bcast.toL{background:linear-gradient(270deg,rgb(45 28 12/.6),rgb(45 28 12/0))}
+.bkc{position:absolute;top:-15px;left:-15px;z-index:3;display:flex;align-items:center;gap:7px;min-height:38px;padding:0 15px 0 12px;font-size:14px;background:var(--panel);border-color:var(--line);color:var(--ink);box-shadow:0 2px 8px rgb(0 0 0/.25)}
+.bkc[aria-disabled=true]{color:var(--mut);cursor:default}
+@media (max-width:820px){
+ .bookw{position:fixed;z-index:12;inset:10px 10px calc(84px + env(safe-area-inset-bottom)) 10px}
+ .bkx{top:8px;right:8px}
+ .bkc{top:8px;left:8px}
+ .pgc{padding-top:3.4em}
+}
 /* The size of text and buttons (PREF.size, in Settings). The app is laid out as in a window 1/--ui as large and drawn
    at --ui, as the browser's own zoom does. It is a transform, not zoom: Safari measures boxes inside zoom without the
    zoom, and the 3D view picks from those boxes. Code that turns screen pixels into the app's own pixels divides by
@@ -335,7 +416,8 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
    <div class="tgrp"><button id="vWorld" type="button">Overview</button><button id="vCam" type="button">Back to camera</button></div>
    <div class="tgrp"><button class="tog" id="tCut" type="button" aria-pressed="true">Cut-away</button><button class="tog" id="tRays" type="button" aria-pressed="true">Light rays</button><button class="tog" id="tMove" type="button" aria-pressed="false">Move tripod</button></div>
   </div>
-  <button class="setB" id="setB" type="button" aria-label="Settings" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.7 9.9L22.4 10.5L22.4 13.5L19.7 14.1L18.9 16.0L20.4 18.3L18.3 20.4L16.0 18.9L14.1 19.7L13.5 22.4L10.5 22.4L9.9 19.7L8.0 18.9L5.7 20.4L3.6 18.3L5.1 16.0L4.3 14.1L1.6 13.5L1.6 10.5L4.3 9.9L5.1 8.0L3.6 5.7L5.7 3.6L8.0 5.1L9.9 4.3L10.5 1.6L13.5 1.6L14.1 4.3L16.0 5.1L18.3 3.6L20.4 5.7L18.9 8.0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+  <div class="tcol"><button class="setB" id="setB" type="button" aria-label="Settings" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.7 9.9L22.4 10.5L22.4 13.5L19.7 14.1L18.9 16.0L20.4 18.3L18.3 20.4L16.0 18.9L14.1 19.7L13.5 22.4L10.5 22.4L9.9 19.7L8.0 18.9L5.7 20.4L3.6 18.3L5.1 16.0L4.3 14.1L1.6 13.5L1.6 10.5L4.3 9.9L5.1 8.0L3.6 5.7L5.7 3.6L8.0 5.1L9.9 4.3L10.5 1.6L13.5 1.6L14.1 4.3L16.0 5.1L18.3 3.6L20.4 5.7L18.9 8.0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+   <button class="bookB" id="bookB" type="button" aria-label="Photo guide" aria-expanded="false" aria-controls="bookW"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.6C10.2 5.3 7.5 4.7 3.4 4.9v13.3c4.1-.2 6.8.4 8.6 1.7 1.8-1.3 4.5-1.9 8.6-1.7V4.9c-4.1-.2-6.8.4-8.6 1.7zM12 6.6v13.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
  </header>
  <div class="tip" id="tip" hidden></div>
  <div class="zi" id="zoomI" aria-hidden="true"></div>
@@ -347,6 +429,16 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
   <div class="nav" id="cNav"><button id="prev" type="button">Previous</button><button id="pAll" type="button" aria-expanded="false" aria-controls="plist">All parts</button><button id="next" type="button">Next</button></div>
  </article>
  <button class="cpill" id="cOpen" type="button" hidden>Camera parts</button>
+ <div class="bookw" id="bookW" hidden>
+  <section class="book" id="book" role="dialog" aria-label="Photo guide" tabindex="-1">
+   <button class="bkc" id="bkC" type="button" aria-keyshortcuts="Home"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h1M6 4h8M2 8h1M6 8h8M2 12h1M6 12h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Contents</button>
+   <button class="bkx" id="bkX" type="button" aria-label="Close the photo guide"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+   <div class="bksp" id="bkS"><div class="pg l" id="bkL"></div><div class="pg r" id="bkR"></div></div>
+   <button class="bkt p" id="bkP" type="button" aria-label="Previous page"><svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><path d="M8 2L2 8l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+   <button class="bkt n" id="bkN" type="button" aria-label="Next page"><svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><path d="M2 2l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+   <p class="vh" id="bkSay" aria-live="polite"></p>
+  </section>
+ </div>
 </section>
 <aside class="panel" id="panel" aria-label="Camera controls">
  <div class="camback" id="camback">
@@ -2852,7 +2944,7 @@ function capture(T0=wt){
  // enough to join up, and the lamps keep their own shapes in the scene. The pass needs a float buffer (HDR): in 8 bits
  // each small step of light would round to nothing.
  const trail=HDR&&t>=1/15&&TRAILS.some(s=>s.on());
- if(trail){if(!capG)capG=new T.WebGLRenderTarget(W,H,{type:T.HalfFloatType,depthBuffer:false});
+ if(trail){if(!capG)capG=new T.WebGLRenderTarget(W,H,{type:T.HalfFloatType,depthBuffer:false});else capG.setSize(W,H); // the guide's photos are smaller
   const cc=renderer.getClearColor(_tc).getHex(),ca=renderer.getClearAlpha();renderer.setRenderTarget(capG);renderer.setClearColor(0,0);renderer.clear(true,false,false);renderer.setClearColor(cc,ca);
   for(const s of TRAILS)s.show(false);}
  const mg=Math.ceil(.03*H)+2; // the depth-of-field blur reaches this far into the rows around a band
@@ -3012,6 +3104,381 @@ $('#lbCopy').onclick=()=>{
  try{navigator.clipboard.write([new ClipboardItem({'image/png':blob})]).then(()=>{$('#lbMsg').textContent='Copied. Paste it into any app.';},()=>{$('#lbMsg').textContent='Copying is blocked here. Use Download instead.';});}
  catch(e){$('#lbMsg').textContent='Copying is blocked here. Use Download instead.';}
 };
+/* ---------- the photo guide ---------- */
+// A book over the 3D view. Each chapter is one spread: the idea and the controls that matter on the left page, and two
+// example photos from the little world on the right, with a button that gets the camera ready for that kind of photo.
+// set: the scene of both photos: the subject to aim at (subj), the lens and focal length (fl), the time of day (tod), the
+// tripod spot (x, z, which must be free: see spotBlock) and the world time when the exposure starts (t0). shots: the two
+// photos. Each gives two of ap, sh and iso as values; the third is set to match the meter at that time of day.
+// track: the camera turns with a moving subject. off (in set or a shot): a turn away from the subject, [yaw, pitch] in
+// radians, to place it off the middle. ctlH, whenH: headings in place of 'The controls' and 'When to use it'.
+const GUIDE=[
+ {t:'The perfect exposure',
+  lead:'A photo is well exposed when it is neither too dark nor too bright. Three controls decide how much light reaches the sensor. Each also changes how the photo looks.',
+  ctl:[['Aperture','The opening in the lens. A small f-number, such as f/2.8, is a wide opening: a lot of light, and only a thin zone is sharp. At f/16 the opening is small, and near and far are sharp.'],
+   ['Shutter speed','How long the shutter stays open. A slow speed, such as 1/15 s, lets in more light, but anything that moves blurs. A fast speed, such as 1/1000 s, freezes it.'],
+   ['ISO','How much the camera boosts the sensor\'s signal. A high ISO makes the photo brighter, but adds grain, called noise. Keep it low when you can.']],
+  whenH:'Balance them',
+  when:'At 0 on the meter, the photo is neither too dark nor too bright. A step that halves or doubles the light is a stop. Take a stop from one control and give it to another: the photo stays as bright, but looks different.',
+  set:{subj:'windmill',lens:'zoom',fl:35,tod:17.7,x:0,z:0},
+  shots:[{ap:2.8,sh:1/500,cap:'The sails are frozen, and the trees far behind are soft.'},
+   {ap:16,sh:1/15,cap:'Just as bright. Now the sails blur, and near and far are both sharp.'}],
+  try:'Set ISO 100. Take a photo at f/2.8 and 1/500 s, then one at f/16 and 1/15 s. The meter stays at 0 for both.'},
+ {t:'Blur the background',
+  lead:'A soft background makes the subject stand out. Three things blur it: a wide aperture, a long focal length, and a subject that is near you but far from what is behind it.',
+  ctl:[['Aperture','Open it as wide as it goes, such as f/2.8. The sharp zone gets thin.'],
+   ['Focal length','A long lens makes the blur behind the subject bigger, and shows less of the background.'],
+   ['Focus','Focus on the subject itself, or on the eyes in a portrait. At f/2.8 even a few centimetres in front or behind are soft.']],
+  when:'For portraits, flowers and animals, and whenever the background is busy. For a landscape, where near and far should both be sharp, close the aperture instead.',
+  set:{subj:'dragonfly',lens:'zoom',fl:200,tod:12,x:0,z:0},
+  shots:[{ap:2.8,iso:100,cap:'At f/2.8 the dragonfly is sharp, and the flower and the rock behind it turn into soft shapes.'},
+   {ap:16,iso:100,cap:'At f/16 the flower and the rock are sharp too, and they pull the eye away from the dragonfly.'}],
+  try:'Use the A mode: you set the aperture, and the camera sets the shutter speed. Take a photo at f/2.8, then one at f/16, and compare the background.'},
+ {t:'Freeze fast motion',
+  lead:'A fast shutter speed stops movement. The faster the subject crosses the frame, the faster the shutter must be.',
+  ctl:[['Shutter speed','1/1000 s or faster for fast subjects, such as birds, sport or a propeller.'],
+   ['Aperture','Open it wide. A fast shutter lets in little light, and a wide aperture makes up for it.'],
+   ['ISO','Raise it if the photo is still too dark. A little noise is better than a blurred subject.']],
+  when:'For sport, birds and splashing water. To show speed instead, let the subject blur a little, or follow it with the camera (see the next chapter).',
+  set:{subj:'propeller',lens:'zoom',fl:40,tod:12,x:0,z:0},
+  shots:[{sh:1/60,iso:100,cap:'At 1/60 s the propeller makes half a turn while the shutter is open, so the blades are a blur.'},
+   {sh:1/2000,iso:100,cap:'At 1/2000 s the blades almost stand still.'}],
+  try:'Use the S mode: you set the shutter speed, and the camera sets the aperture. Take a photo at 1/60 s, then one at 1/2000 s.'},
+ {t:'Follow the action',
+  lead:'A moving subject can stay sharp while the world behind it streaks. Use a slow shutter speed, and turn the camera with the subject while the shutter is open. This is called panning.',
+  ctl:[['Shutter speed','About 1/15 to 1/60 s. A faster shutter freezes the background too. A slower one blurs the subject as well.'],
+   ['Autofocus','On a real camera, set continuous AF (AF-C). The focus then stays on the subject as it moves.'],
+   ['Aperture','In bright light, close it, so the slow shutter does not let in too much light.']],
+  when:'For trains, cars, bikes and running animals, when the photo should show speed.',
+  set:{subj:'train',lens:'zoom',fl:28,tod:17.5,x:-7,z:0,t0:20.8,off:[0,.08]},
+  shots:[{sh:1/15,iso:100,cap:'The camera stands still. The train blurs, and the sea behind it stays sharp.'},
+   {sh:1/15,iso:100,track:true,cap:'The camera turns with the train. Now the train is sharp, and the sea streaks behind it.'}],
+  try:'The camera follows the train by itself. Use the S mode, set 1/15 s, and take the photo while the train passes.'},
+ {t:'Silky water',
+  lead:'A long exposure turns moving water into a smooth, soft veil. The camera must not move while the shutter is open, so it needs a tripod.',
+  ctl:[['Shutter speed','1/2 s or slower. The longer the exposure, the smoother the water.'],
+   ['Aperture','Close it to f/16 or f/22, so less light comes in.'],
+   ['ISO','Use the lowest ISO, 100.']],
+  when:'For waterfalls, streams and waves. In full sun even f/22 lets in too much light for 1 s. Wait until the sun is low, or put a dark filter (an ND filter) in front of the lens.',
+  set:{subj:'waterfall',lens:'zoom',fl:60,tod:18.3,x:0,z:0},
+  shots:[{sh:1/1000,ap:2.8,cap:'At 1/1000 s every drop is frozen.'},
+   {sh:1,iso:100,cap:'At 1 s the falling water turns smooth and white.'}],
+  try:'Just after sunset the light is low enough. Set f/22, ISO 100 and 1 s, and take a photo.'},
+ {t:'Blue hour and low light',
+  lead:'After sunset the sky turns deep blue for a short time, and the lamps come on. The light is weak, so you must choose: hold the camera and raise the ISO, or use a tripod and a long exposure.',
+  ctl:[['ISO','A high ISO allows a fast shutter, so you can hold the camera in your hands. But the photo gets grainy.'],
+   ['Shutter speed','On a tripod you can use a slow shutter at ISO 100, and the photo stays clean.'],
+   ['Aperture','f/8 keeps the whole scene sharp, and most lenses are at their best there.']],
+  when:'For city lights, sunsets and rooms lit by lamps. When nothing in the scene moves, use a tripod.',
+  set:{subj:'lighthouse',lens:'zoom',fl:30,tod:18+2/3,x:0,z:0},
+  shots:[{ap:8,sh:1/125,cap:'Fast enough to hold by hand, but the high ISO makes the photo grainy.'},
+   {ap:8,iso:100,cap:'On the tripod: a long exposure at ISO 100, and the photo is clean.'}],
+  try:'At f/8, take a photo at ISO 6400 and 1/125 s, then one at ISO 100 and 1/2 s. Compare the noise in the photo viewer.'},
+ {t:'Night trails and fireflies',
+  lead:'At night, moving lights draw lines in a long exposure. Each firefly draws the path of its flight, and the train\'s lamps draw a line along the track.',
+  ctl:[['Shutter speed','10 to 30 s. The longer the exposure, the longer the trails.'],
+   ['Aperture','Wide open, such as f/2.8, to catch the weak light.'],
+   ['ISO','Keep it low, such as 100, so the dark parts stay free of noise.']],
+  when:'For fireflies, car lights and fireworks. The camera must stand on a tripod.',
+  set:{subj:'fireflies',lens:'zoom',fl:35,tod:23,x:0,z:0},
+  shots:[{ap:2.8,sh:1/15,cap:'At 1/15 s each firefly is a dot. The meadow stays dark, even at the highest ISO.'},
+   {ap:2.8,sh:30,cap:'At 30 s each firefly draws its path.'}],
+  try:'At night, set 30 s, f/2.8 and ISO 100, and take a photo.'},
+ {t:'Composition',
+  lead:'Where you place things in the frame matters as much as the settings. A few simple rules help the eye find its way through the photo.',
+  ctlH:'The rules',
+  ctl:[['Rule of thirds','Imagine two lines across the frame and two down. Put the subject on a line, or where two lines cross, rather than in the middle.'],
+   ['Horizon','Keep it level. Put it high or low in the frame, not across the middle.'],
+   ['Leading lines','A path, a stream or a fence leads the eye to the subject.'],
+   ['Focal length','A wide lens shows more and makes the scene look deep. A long lens picks out one part of it.']],
+  whenH:'When to use them',
+  when:'In any photo, but you may break them: a symmetrical subject often looks best in the middle. Before you press the button, check the edges of the frame for things that do not belong.',
+  set:{subj:'windmill',lens:'zoom',fl:18,tod:12,x:0,z:0},
+  shots:[{ap:8,iso:100,cap:'In the middle, the windmill holds the eye, and the photo feels still.'},
+   {ap:8,iso:100,off:[-.26,.05],cap:'On the left third, it leaves room for the hills and the sky.'}],
+  try:'Close the book. Turn the camera with the arrow keys until the windmill sits on a third, and take a photo.'}
+];
+const nearI=(a,v)=>a.reduce((b,x,i)=>Math.abs(Math.log(x/v))<Math.abs(Math.log(a[b]/v))-1e-9?i:b,0); // the index of the value nearest v
+// The widest aperture of a lens at a focal length (wideN() for the lens in use)
+const wideAt=(id,fl)=>{const l=LENS[id],k=l.f[1]>l.f[0]?clamp(Math.log(fl/l.f[0])/Math.log(l.f[1]/l.f[0]),0,1):0;return Math.exp(lerp(Math.log(l.ap[0]),Math.log(l.ap[1]),k));};
+// Turns a shot's values into indexes. The value left out is the one nearest the meter's 0 at the scene's light.
+function gdIdx(g,s){
+ const E=lkAt(sunAt(g.set.tod)[0]).ev,l=LENS[g.set.lens],o={ap:s.ap?nearI(AP,s.ap):null,sh:s.sh?nearI(SH,s.sh):null,iso:s.iso?nearI(ISO,s.iso):null};
+ const k=Object.keys(o).find(k=>o[k]===null);
+ if(k){let bv=1e9;const A={ap:AP,sh:SH,iso:ISO}[k];
+  for(let i=0;i<A.length;i++){if(k==='ap'&&(AP[i]<wideAt(g.set.lens,g.set.fl)-.06||AP[i]>l.maxN))continue;
+   const x={...o,[k]:i},e=Math.abs(Math.log2(SH[x.sh]*ISO[x.iso]/100/AP[x.ap]**2)+E);if(e<bv-1e-9){bv=e;o[k]=i;}}}
+ return o;
+}
+GUIDE.forEach(g=>g.shots.forEach(s=>{s.x=gdIdx(g,s);s.url=null;s.fail=false;}));
+const gdCap=x=>'f/'+AP[x.ap]+' · '+shTxt(SH[x.sh])+' s · ISO '+ISO[x.iso];
+
+// Takes the example photo j of chapter c at book size, and gives back the capture.
+// Everything it changes (the settings, the light, the tripod, the aim, the lens length, the photo numbering) is put back
+// before it returns, so the next frame looks as if it never happened. The environment map is made again for the
+// example's time of day, or a night photo would get the midday reflections.
+const GD_W=600,GD_H=400;
+function guideShot(c,j){
+ const g=GUIDE[c],st=g.set,sh=g.shots[j],x=sh.x;
+ const s0={...S},a0=[aimYaw,aimPitch,track,trackAt],rp=rig.position.clone(),tp=tripod.position.clone(),r0=[rig.rotation.y,tilt.rotation.x],
+  z0=zext,c0=[dslrCam.position.z,dslrCam.fov],n0=shotNo,ed=envDirty,e0=scene.environment,sz=[capL.width,capL.height];
+ let env=null;
+ try{
+  Object.assign(S,{lens:st.lens,fl:st.fl,ap:x.ap,sh:x.sh,iso:x.iso,esh:false,wb:'auto',afx:0,afy:0});
+  if(S.tod!==st.tod){S.tod=st.tod;updateLight();env=pmrem.fromScene(envScene,.02);scene.environment=env.texture;}
+  placeTripod(st.x,st.z);
+  const T0=st.t0??0,t=SH[x.sh];
+  setWorld(T0+t/2); // a moving subject is aimed at where it is halfway through the exposure
+  const p=SUBJ[st.subj].p.clone(),off=sh.off||st.off||[0,0];
+  track=sh.track?st.subj:null;trackAt=null;
+  point(p,true);aimYaw+=off[0];aimPitch+=off[1];S.yaw=aimYaw;S.pitch=aimPitch;rig.rotation.y=aimYaw;tilt.rotation.x=aimPitch;
+  const fit=()=>{const ls=LS();zext=ls.ext();dslrCam.position.z=-(ls.cam+(ls.fixedCam?0:zext));dslrCam.fov=vfov()*180/Math.PI;dslrCam.updateProjectionMatrix();rig.updateMatrixWorld(true);};
+  clampSettings();fit();
+  S.fd=Math.max(-p.clone().applyMatrix4(dslrCam.matrixWorldInverse).z,L().minF);fit(); // focus on the subject, wherever it is in the frame
+  capH.setSize(GD_W,GD_H);capL.setSize(GD_W,GD_H);
+  return capture(T0);
+ }finally{
+  capH.setSize(...sz);capL.setSize(...sz);
+  Object.assign(S,s0);[aimYaw,aimPitch,track,trackAt]=a0;rig.position.copy(rp);tripod.position.copy(tp);[rig.rotation.y,tilt.rotation.x]=r0;
+  zext=z0;dslrCam.position.z=c0[0];dslrCam.fov=c0[1];dslrCam.updateProjectionMatrix();rig.updateMatrixWorld(true);
+  setWorld(wt);shotNo=n0;
+  if(env){scene.environment=e0;env.dispose();}
+  updateLight();envDirty=ed;
+ }
+}
+
+// The photos of the open chapter, then of the next one, are taken one at a time, once the user has not pressed, scrolled
+// or typed for a moment (pointer moves do not count: reading with the mouse on the page is the normal case). Each one
+// freezes the page for a moment.
+let gdPress=0,gdT=0;
+for(const k of['pointerdown','wheel','keydown'])addEventListener(k,()=>{gdPress=performance.now();},{capture:true,passive:true});
+function gdNeed(){
+ const c0=bkChap();
+ for(const c of[c0,c0+1])if(c>=0&&c<GUIDE.length){const j=GUIDE[c].shots.findIndex(s=>!s.url&&!s.fail);if(j>=0)return[c,j];}
+ return null;
+}
+function gdKick(){if(!gdT&&bookOn)gdT=setTimeout(gdTick,300);}
+function gdTick(){
+ gdT=0;const n=gdNeed();if(!bookOn||!n)return;
+ const w=700-(performance.now()-gdPress);
+ if(w>0||busy||swapping||orbiting||walkKeys.size||bkFlip||document.getElementById('load')){gdT=setTimeout(gdTick,Math.max(150,w));return;}
+ const[c,j]=n,s=GUIDE[c].shots[j];
+ try{s.url=guideShot(c,j).url;}catch(e){s.fail=true;console.error(e);}
+ gdShow(c,j);gdKick();
+}
+
+/* ---------- the book ---------- */
+// Page i: 0 is the title page, 1 the contents; chapter c has pages 2c+2 (text) and 2c+3 (photos). A spread shows an even
+// page on the left and the next one on the right. A page too narrow for a spread (and a phone) shows one page at a
+// time (bkOne). bkPage is the page shown, or the left page of the spread.
+const bookW=$('#bookW'),book=$('#book'),bkS=$('#bkS'),bkL=$('#bkL'),bkR=$('#bkR'),bookB=$('#bookB'),BK_N=2+2*GUIDE.length;
+let bookOn=false,bkPage=0,bkOne=false,bkFlip=null,gdBusy=false;
+const bkChap=()=>(bkPage>>1)-1;
+const mk=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e;};
+const esc=s=>String(s).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+function phEl(c,j){
+ const s=GUIDE[c].shots[j],g=GUIDE[c],d=mk('div','bph');d.dataset.shot=c+'-'+j;
+ if(s.url){const im=new Image();im.src=s.url;im.alt='Example photo: '+SUBJ[g.set.subj].name.toLowerCase()+', '+gdCap(s.x).replaceAll(' · ',', ');d.append(im);}
+ else{d.classList.add('dev');d.setAttribute('role','img');d.setAttribute('aria-label',s.fail?'This example photo could not be made.':'Example photo, still developing');d.textContent=s.fail?'No photo':'Developing…';}
+ return d;
+}
+function gdShow(c,j){book.querySelectorAll('[data-shot="'+c+'-'+j+'"]').forEach(e=>e.replaceWith(phEl(c,j)));}
+// The content of page i, in a new element
+function pageEl(i){
+ const e=mk('div','pgc'),c=(i>>1)-1,g=GUIDE[c];
+ if(i===0)e.append(mk('p','bkick','How a camera works'),mk('h2','','Photo guide'),mk('p','blead','Eight kinds of photo and how to take them.'),
+  mk('p','','Each chapter is about one kind of photo. The left page names the controls that matter and says why. The right page shows two photos of the little world, taken with different settings.'),
+  mk('p','','<b>Set up this shot</b> gets the camera ready: it picks the subject, the lens, the tripod spot and the time of day. You then set the exposure and take the photo.'),
+  mk('p','bnote','Turn the pages with the arrows, the arrow keys or a swipe. <b>Contents</b>, at the top of the book, takes you back to the list of chapters.'));
+ else if(i===1){e.append(mk('h2','','Contents'));const ol=mk('ol','btoc');
+  GUIDE.forEach((g,c)=>{const li=mk('li'),b=mk('button','btocb','<span>'+esc(g.t)+'</span><i aria-hidden="true"></i><span class="pn">'+(2*c+3)+'</span>');b.type='button';b.dataset.go=2*c+2;li.append(b);ol.append(li);});
+  e.append(ol);}
+ else if(!(i&1)){
+  const ul=mk('ul','bctl');g.ctl.forEach(([n,t])=>ul.append(mk('li','','<b>'+esc(n)+'.</b> '+esc(t))));
+  const h=mk('h3','',esc(g.t));h.tabIndex=-1;
+  e.append(mk('p','bkick','Chapter '+(c+1)),h,mk('p','blead',esc(g.lead)),mk('h4','',g.ctlH||'The controls'),ul,mk('h4','',g.whenH||'When to use it'),mk('p','',esc(g.when)));}
+ else{
+  const f=mk('div','bshots');
+  g.shots.forEach((s,j)=>{const fig=mk('figure','bshot'),w=mk('div','bphw');w.append(phEl(c,j));fig.append(w,mk('figcaption','','<b>'+gdCap(s.x)+'</b>'+esc(s.cap)));f.append(fig);});
+  const b=mk('button','gset','Set up this shot');b.type='button';b.dataset.gset=c;if(gdBusy)b.setAttribute('aria-disabled','true');
+  e.append(f,b,mk('p','btry','<b>Try it:</b> '+esc(g.try)));}
+ return e;
+}
+// Puts page i into the page element el (a static page or a face of a turning page)
+function fillPage(el,i,side){
+ el.className='pg '+side;el.replaceChildren();
+ if(i<0||i>=BK_N)return;
+ el.append(pageEl(i),mk('p','pgn',String(i+1)));
+}
+const bkPos=i=>bkOne?i:i&~1;
+function bkRender(){
+ bkPage=bkPos(bkPage);book.classList.toggle('one',bkOne);
+ fillPage(bkL,bkPage,bkOne?'one':'l');bkR.hidden=bkOne;if(!bkOne)fillPage(bkR,bkPage+1,'r');
+ const last=bkOne?BK_N-1:BK_N-2;
+ $('#bkP').setAttribute('aria-disabled',String(bkPage<=0));$('#bkN').setAttribute('aria-disabled',String(bkPage>=last));
+ $('#bkC').setAttribute('aria-disabled',String(bkPage===(bkOne?1:0))); // the contents are on show
+ const c=bkChap();$('#bkSay').textContent=(c>=0?GUIDE[c].t+'. ':'')+'Page '+(bkPage+1)+(bkOne?'':' and '+(bkPage+2))+' of '+BK_N+'.';
+}
+// A turning page is a row of thin strips joined edge to edge, so the paper can bend. turnAt(p) gives, at moment p of the
+// turn (0 to 1), the angle of the paper at u, from the spine (0) to the free edge (1): 0 lies on the page it leaves, 180
+// on the page it lands on. The free edge is held and leads: it lifts first while the paper near the spine follows, so
+// the page bends most near the spine; the edge lands first and bounces once while the rest settles.
+const BK_STRIPS=14,BK_TURN=850,sstep=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
+function turnAt(p){
+ let E=180*sstep(p/.82);if(p>.82){const q=(p-.82)/.18;E-=6*Math.sin(Math.PI*q)*(1-q);}
+ const Sp=180*sstep((p-.18)/.8);
+ return u=>Sp+(E-Sp)*(1-(1-u)**2);
+}
+// One face of a strip of the turning page: page i, cut to the part from off (in px from the page's left edge). A face is
+// 1 px wider than its strip, to hide the seams; on the faces where that pixel sticks out on the left, the page moves
+// with it. Two shades, one darkest at each side, blend the shading from one strip into the next.
+function stripFace(i,side,W,off,back,wide){
+ const f=mk('div','bsf'+(back?' back':'')),pg=mk('div');fillPage(pg,i,side);pg.style.width=W+'px';pg.style.left=(wide-off)+'px';
+ f.append(pg,mk('i','bshd a'),mk('i','bshd b'));return f;
+}
+// Turns to page i. A spread turns its right page over to the left (or the left page back to the right); one page turns
+// away to the left (or a page comes back from the left). With less motion the page changes at once.
+function bkGo(i,focusHead){
+ const want=i;i=clamp(bkPos(i),0,bkOne?BK_N-1:BK_N-2);if(bkFlip)bkFlip.finish();
+ if(i===bkPage)return;
+ const from=bkPage,fwd=i>from,had=book.contains(document.activeElement);let leaf=null,over=false;const casts=[],cw=[];
+ const done=()=>{if(over)return;over=true;bkFlip=null;if(leaf)leaf.remove();cw.forEach(c=>c.remove());bkRender();bkFocus(had,focusHead?want:-1);gdKick();};
+ bkPage=i;
+ if(RM||!bookOn){done();return;}
+ // kind: r hinges on its left edge (a right page, or one page), l on its right edge (a left page going back).
+ // rev: one page coming back from the left, the forward turn run the other way round.
+ // sc: how far the page that turns away is scrolled, so its copy starts at the same place
+ const sc=((bkOne||!fwd?bkL:bkR).querySelector('.pgc')||{}).scrollTop||0;
+ let kind,fi,fs,bi,bs,rev=false;
+ if(bkOne){kind='r';fs=bs='one';bi=-1;if(fwd){fi=from;fillPage(bkL,i,'one');}else{fi=i;rev=true;}}
+ else if(fwd){kind='r';fi=from+1;fs='r';bi=i;bs='l';fillPage(bkR,i+1,'r');}
+ else{kind='l';fi=from;fs='l';bi=i+1;bs='r';fillPage(bkL,i,'l');}
+ const W=bkOne?bkS.clientWidth:bkS.clientWidth/2,N=BK_STRIPS,w=W/N,sg=kind==='l'?1:-1;
+ leaf=mk('div','bleaf '+(bkOne?'one':kind));leaf.inert=true;leaf.setAttribute('aria-hidden','true');
+ const strips=[];let par=leaf;
+ for(let k=0;k<N;k++){
+  const st=mk('div','bstrip');st.style.width=w+'px';if(k)st.style[kind==='l'?'right':'left']=w+'px';
+  // the back face is turned over, so its left edge lies at the strip's far side from the spine
+  st.append(stripFace(fi,fs,W,kind==='r'?k*w:W-(k+1)*w,false,kind==='l'?1:0),stripFace(bi,bs,W,kind==='r'?W-(k+1)*w:k*w,true,kind==='r'?1:0));
+  par.append(st);par=st;strips.push(st);
+ }
+ // the soft shadow that the raised page throws on the page below it, just past its edge: darkest at the edge
+ const wr=bkOne?[['R',0]]:[['L',0],['R',W]];
+ for(const[d,x0]of wr){const c=mk('div','bcastw');c.style.left=x0+'px';c.style.width=W+'px';const g=mk('i','bcast to'+d);c.append(g);bkS.append(c);cw.push(c);casts.push(g);}
+ bkS.append(leaf);
+ if(sc&&!rev)strips.forEach(st=>{st.children[0].querySelector('.pgc').scrollTop=sc;});
+ // Keyframes, sampled densely: the shapes above already carry the easing. A strip lies at the angle of the curve at its
+ // middle. Its shade follows the angle at its two sides: the more the paper turns away from the reader, the darker.
+ const M=48,K=strips.map(()=>({t:[],l:[],r:[]})),C=casts.map(()=>[]),rad=Math.PI/180,shade=a=>.5*(1-Math.abs(Math.cos(a*rad)));
+ // The view has perspective, so a raised edge shows farther from the middle of the book than it lies: P/(P-height)
+ const P=parseFloat(getComputedStyle(bkS).perspective)||2600,cx=bkOne?W/2:0;
+ for(let m=0;m<=M;m++){
+  const th=turnAt(m/M),at=u=>rev?180-th(u):th(u),o=m/M;let prev=0,X=0,h=0;
+  for(let k=0;k<N;k++){
+   const a=at((k+.5)/N),s0=shade(at(k/N)),s1=shade(at((k+1)/N));
+   K[k].t.push({transform:'rotateY('+(sg*(a-prev))+'deg)',offset:o});prev=a;
+   // the shades of the front face, left and right; the back face is the other way round
+   K[k].l.push(kind==='r'?s0:s1);K[k].r.push(kind==='r'?s1:s0);
+   X+=w*Math.cos(a*rad);h+=w*Math.sin(a*rad);
+  }
+  // X: how far the edge reaches over the page the turn starts from (below 0: over the other page); h: its height
+  const Xs=cx+(X-cx)*P/Math.max(P-h,1),len=Math.min(.8*W,.6*h),op=.7*clamp(h/(.2*W),0,1);
+  wr.forEach(([d],j)=>{
+   const on=(kind==='r')===(d==='R')?Xs>0:Xs<0,e=Math.abs(Xs);
+   // in the wrapper's own coordinates: the right page starts at the spine, the left page ends there
+   const x=d==='R'?(on?e:0):(on?W-e-len:W);
+   C[j].push({transform:'translateX('+x+'px) scaleX('+(on?len/100:0)+')',opacity:on?op:0,offset:o});
+  });
+ }
+ const opt={duration:BK_TURN,fill:'forwards'},anims=[];
+ const fade=v=>v.map((x,m)=>({opacity:x,offset:m/M}));
+ strips.forEach((st,k)=>{const[f,b]=st.children,L=fade(K[k].l),R=fade(K[k].r);
+  anims.push(st.animate(K[k].t,opt),f.children[1].animate(L,opt),f.children[2].animate(R,opt),b.children[1].animate(R,opt),b.children[2].animate(L,opt));});
+ casts.forEach((g,j)=>anims.push(g.animate(C[j],opt)));
+ bkFlip={finish(){anims.forEach(a=>a.finish());done();}};
+ anims[0].onfinish=done;
+}
+// After a turn the focus stays in the book if it was there: on the title of page head when asked (a contents entry or
+// the Contents tab), or on the book when the focused control went away with the old page.
+function bkFocus(had,head){
+ if(!had||!bookOn)return;
+ const h=head>=0&&(bkOne||!(head&1)?bkL:bkR).querySelector('h2,h3');
+ if(h){h.tabIndex=-1;h.focus({preventScroll:true});}
+ else if(!book.contains(document.activeElement))book.focus({preventScroll:true});
+}
+const bkStep=d=>bkGo(bkPage+d*(bkOne?1:2));
+// The book's size: a spread with pages about 0.71 as wide as tall, as large as fits; one page when a page of the spread
+// would be narrower than 330 px. On a phone the book fills the screen above the photo bar. --fs: the text size, which
+// grows with the page.
+function bkSize(){
+ if(!bookOn)return;
+ const w=bookW.clientWidth,h=bookW.clientHeight,phone=matchMedia('(max-width:820px)').matches,PX=22,PY=18,A=.71;
+ let pw=Math.min(w-PX,(h-PY)*2*A,1180),one=phone||pw/2<330,bw,bh;
+ if(phone){bw=w;bh=h;pw=w-PX;}
+ else if(one){pw=Math.min(w-PX,(h-PY)*A,520);bw=pw+PX;bh=pw/A+PY;}
+ else{bw=pw+PX;bh=pw/(2*A)+PY;pw/=2;}
+ book.style.setProperty('--bw',Math.floor(bw)+'px');book.style.setProperty('--bh',Math.floor(bh)+'px');
+ book.style.setProperty('--fs',(phone?14.5:clamp(pw*.034,12,16.5)).toFixed(2)+'px');
+ if(one!==bkOne){if(bkFlip)bkFlip.finish();const had=book.contains(document.activeElement);bkOne=one;bkRender();bkFocus(had,-1);}
+}
+new ResizeObserver(bkSize).observe(bookW);
+function openBook(){
+ if(bookOn)return;bookOn=true;bookW.hidden=false;stageEl.classList.add('bkon');bookB.setAttribute('aria-expanded','true');
+ bkSize();bkRender();book.focus({preventScroll:true});
+ if(!RM)book.animate([{opacity:0,transform:'translateY(14px) scale(.97)'},{opacity:1,transform:'none'}],{duration:320,easing:'cubic-bezier(.2,0,0,1)'});
+ gdKick();
+}
+function closeBook(){
+ if(!bookOn)return;const f=book.contains(document.activeElement);bookOn=false;if(bkFlip)bkFlip.finish();
+ bookB.setAttribute('aria-expanded','false');stageEl.classList.remove('bkon');if(f)bookB.focus({preventScroll:true});
+ const hide=()=>{if(!bookOn)bookW.hidden=true;};
+ if(RM)hide();else book.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(10px) scale(.98)'}],{duration:200,easing:'cubic-bezier(.3,0,1,1)'}).onfinish=hide;
+}
+bookB.onclick=()=>bookOn?closeBook():openBook();
+$('#bkX').onclick=closeBook;
+$('#bkP').onclick=()=>bkStep(-1);
+$('#bkN').onclick=()=>bkStep(1);
+$('#bkC').onclick=()=>bkGo(1,true);
+book.addEventListener('click',e=>{
+ const t=e.target.closest('[data-go],[data-gset]');if(!t)return;
+ if(t.dataset.go)bkGo(+t.dataset.go,true);else gdSetup(+t.dataset.gset);
+});
+book.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){e.preventDefault();closeBook();return;}
+ if(e.altKey||e.ctrlKey||e.metaKey)return;
+ if(e.key==='ArrowRight'||e.key==='PageDown'){e.preventDefault();bkStep(1);}
+ else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();bkStep(-1);}
+ else if(e.key==='Home'){e.preventDefault();bkGo(1,true);}
+});
+// a finger's swipe across the pages turns them; an up or down swipe scrolls the page. A mouse drag selects text.
+let bkSw=null;
+bkS.addEventListener('pointerdown',e=>{bkSw=e.pointerType==='mouse'?null:{x:e.clientX,y:e.clientY,id:e.pointerId};});
+bkS.addEventListener('pointerup',e=>{
+ if(!bkSw||bkSw.id!==e.pointerId)return;const dx=e.clientX-bkSw.x,dy=e.clientY-bkSw.y;bkSw=null;
+ if(Math.abs(dx)>48&&Math.abs(dx)>1.5*Math.abs(dy))bkStep(dx<0?1:-1);
+});
+bkS.addEventListener('pointercancel',()=>{bkSw=null;});
+
+// Gets the camera ready for chapter c's photos: lens, tripod spot, time of day, focal length, and the subject. The
+// exposure stays for the user to set. The steps run one after another, as the user would do them.
+async function gdSetup(c){
+ if(gdBusy)return;
+ if(busy||swapping||relocating){capSet('The camera is busy','Try again when it is done.',0);return;}
+ const g=GUIDE[c],st=g.set;gdBusy=true;
+ const bs=()=>book.querySelectorAll('[data-gset]');
+ bs().forEach(b=>{b.setAttribute('aria-disabled','true');if(+b.dataset.gset===c)b.textContent='Setting up…';});
+ try{
+  if(S.lens!==st.lens)await setLens(st.lens);
+  if(Math.hypot(S.tx-st.x,S.tz-st.z)>.05)await moveTripod(spotAt(V(st.x,0,st.z)));
+  const tw=S.tod!==st.tod?goTime(st.tod):null;
+  if(S.lens===st.lens&&L().f[1]>L().f[0]&&Math.abs(S.fl-st.fl)>.5){S.fl=st.fl;onSet();}
+  aimAt(SUBJ[st.subj].p.clone(),false,st.subj);
+  if(tw)await tw;
+  capSet('Ready: '+g.t,g.try,0);
+ }finally{
+  gdBusy=false;bs().forEach(b=>{b.removeAttribute('aria-disabled');b.textContent='Set up this shot';});
+ }
+}
 
 /* ---------- events ---------- */
 document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k||!CTL[k])return;const a0=S.ap;CTL[k].set(+e.target.value);onSet();
@@ -3080,13 +3547,14 @@ const walkKeys=new Set();
 addEventListener('keydown',e=>{
  if(sets.open)return; // the dialog's own keys only
  if(!$('#lb').hidden){if(e.key==='Escape')closeLB();else if(e.key==='ArrowLeft')openLB(lbI-1);else if(e.key==='ArrowRight')openLB(lbI+1);return;}
+ if(book.contains(e.target))return; // the book's own keys (6a-guide.js)
  const tg=(e.target.tagName||'').toLowerCase();
  const typing=tg==='textarea'||tg==='select'||e.target.isContentEditable||(tg==='input'&&!['range','checkbox','radio','button'].includes(e.target.type));
  if(/^Key[WASD]$/.test(e.code)&&!typing&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();walkKeys.add(e.code);flyId++;return;}
  if(tg==='input'||tg==='textarea'||tg==='select')return;
  if(e.key===' '&&tg!=='button'){e.preventDefault();shoot();}
  else if(e.key==='Enter'&&e.target===dispBox&&!busy&&!swapping){toLive();doAF().then(afReport);}
- else if(e.key==='Escape'){if(moveMode)setMoveMode(false);else if(!$('#plist').hidden){setPlist(false);$('#pAll').focus();}else if(!cardMin){const f=$('#card').contains(document.activeElement);selectPart(null);setCardMin(true);if(f)$('#cOpen').focus();}}
+ else if(e.key==='Escape'){if(bookOn&&!$('#panel').contains(e.target))closeBook();else if(moveMode)setMoveMode(false);else if(!$('#plist').hidden){setPlist(false);$('#pAll').focus();}else if(!cardMin){const f=$('#card').contains(document.activeElement);selectPart(null);setCardMin(true);if(f)$('#cOpen').focus();}}
  else if(e.key.startsWith('Arrow')&&tg!=='button'&&!swapping){e.preventDefault();track=null;setAimKey(null);const k=e.key.slice(5);if(k==='Left')S.yaw+=.04;if(k==='Right')S.yaw-=.04;if(k==='Up')S.pitch=clamp(S.pitch+.03,-.6,.7);if(k==='Down')S.pitch=clamp(S.pitch-.03,-.6,.7);pendingAF=S.af;toLive();}
 });
 
@@ -3142,6 +3610,7 @@ const TIP={
  id:{tCut:'Cut the camera body open to show the parts inside. Press again to close it.',
  tMove:'Pick a new spot for the tripod, on open grass or sand. Press again to stop.',
  setB:'Settings for this page: motion, tips and theme.',
+ bookB:'Open the photo guide: when and why to use each control, with example photos.',
  fix:()=>'Change the exposure settings so the photo matches the light meter.'+(lastSet?' It keeps the '+XN[lastSet]+' you changed last.':'')},
  body:{d:'Show a camera with a mirror and an optical viewfinder.',m:'Show a camera with no mirror. The sensor feeds a small screen in the viewfinder.'},
  mode:{vf:()=>ML()?'See the live picture on the small screen in the viewfinder.':'Look through the optical viewfinder, by way of the mirror.',
@@ -3163,6 +3632,7 @@ function tipText(b){
  if(d.xm)return TIP.xm[d.xm];
  if(d.wb)return TIP.wb[d.wb];
  if(d.act)return val(TIP.act[d.act])||null;
+ if(d.gset)return 'Aim at the subject, and set the lens, the tripod spot and the time of day for these photos. You set the exposure.';
  return null;
 }
 const btip=document.createElement('div');btip.className='btip';btip.id='btip';btip.setAttribute('role','tooltip');btip.hidden=true;document.body.append(btip);
