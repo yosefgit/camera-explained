@@ -6,9 +6,11 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M11 6h10l2 3h4a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3h4z' fill='%23e0302a'/%3E%3Ccircle cx='16' cy='17.5' r='6.5' fill='%23fff'/%3E%3Ccircle cx='16' cy='17.5' r='4' fill='%23121314'/%3E%3C/svg%3E">
 <title>DSLR Camera Explained</title>
 <script>
-// A theme picked in Settings shows from the first paint. The page script keeps the settings in PREF, under the same key.
-try{const t=JSON.parse(localStorage.getItem('camera-explained.settings')||'{}').theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}
-catch(e){} // blocked storage or a bad save: the theme stays automatic
+// A theme and a size picked in Settings show from the first paint. The page script keeps the settings in PREF, under
+// the same key.
+try{const p=JSON.parse(localStorage.getItem('camera-explained.settings')||'{}'),r=document.documentElement;
+ if(p.theme==='light'||p.theme==='dark')r.dataset.theme=p.theme;if(p.size===80||p.size===90)r.dataset.size=p.size;}
+catch(e){} // blocked storage or a bad save: the theme stays automatic and the size full
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -303,6 +305,20 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 }
 @media (max-width:600px){.ttl{padding:10px 14px 12px}.ttl p{font-size:14px}.readout{font-size:16px;padding:8px 10px}.meter{flex-basis:72px}}
 @media (max-height:640px){.camback{position:static;margin:0;padding:0;border:0}} /* too short to keep it in view and still scroll the rest */
+/* The size of text and buttons (PREF.size, in Settings). The app is laid out as in a window 1/--ui as large and drawn
+   at --ui, as the browser's own zoom does. It is a transform, not zoom: Safari measures boxes inside zoom without the
+   zoom, and the 3D view picks from those boxes. Code that turns screen pixels into the app's own pixels divides by
+   uiK() (7-loop.html). The Settings dialog and the photo details measure nothing, so zoom serves them. A narrow
+   screen keeps the full size, and the setting is hidden there. */
+:root[data-size="80"]{--ui:.8}
+:root[data-size="90"]{--ui:.9}
+@media (min-width:821px){
+ :root[data-size] .app{width:calc(100% / var(--ui));height:calc(100% / var(--ui));scale:var(--ui);transform-origin:0 0}
+ :root[data-size] .btip{scale:var(--ui);transform-origin:0 0}
+ :root[data-size] .sets,:root[data-size] .lbside{zoom:var(--ui)}
+ :root[data-size] .lbin{grid-template-columns:minmax(0,1fr) calc(300px * var(--ui))}
+}
+@media (max-width:820px){.szrow{display:none}}
 /* Less motion (RM in the script): from the device setting, or as set in Settings */
 .rm .bar i,.rm .more>summary::after,.rm .tog::before,.rm .tog::after,.rm .sw,.rm .zi{transition:none}.rm .btip,.rm .ctl.flash{animation:none}
 </style>
@@ -379,6 +395,7 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
   <div class="srow"><label for="pSlow">Show the steps of a photo slowly</label><input class="sw" type="checkbox" role="switch" id="pSlow" aria-describedby="pSlowH"><small id="pSlowH"></small></div>
   <div class="srow"><label for="pTips">Tips on buttons</label><input class="sw" type="checkbox" role="switch" id="pTips" aria-describedby="pTipsH"><small id="pTipsH">A short note about a button when you point at it, hold it, or reach it with the Tab key.</small></div>
   <div class="srow"><span id="thL">Theme</span><div class="seg" role="group" aria-labelledby="thL"><button type="button" data-th="auto" aria-pressed="true">Automatic</button><button type="button" data-th="light" aria-pressed="false">Light</button><button type="button" data-th="dark" aria-pressed="false">Dark</button></div></div>
+  <div class="srow szrow"><span id="szL">Size of text and buttons</span><small id="szH">Smaller sizes leave more room for the 3D view.</small><div class="seg" role="group" aria-labelledby="szL" aria-describedby="szH"><button type="button" data-sz="80" aria-pressed="false">80%</button><button type="button" data-sz="90" aria-pressed="false">90%</button><button type="button" data-sz="100" aria-pressed="true">100%</button></div></div>
  </div>
 </dialog>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
@@ -397,7 +414,7 @@ function main(){
 // Page settings, apart from the camera's settings in S, kept in this browser between visits (see applyPrefs).
 // fly: a lens or body change flies the view to the camera. less: less motion, or null to follow the device setting.
 // slow: the steps of a photo take their time. tips: button tips. theme: 'auto', 'light' or 'dark'.
-const PREF={fly:true,less:null,slow:true,tips:true,theme:'auto'},PREF_KEY='camera-explained.settings';
+const PREF={fly:true,less:null,slow:true,tips:true,theme:'auto',size:100},PREF_KEY='camera-explained.settings';
 try{takePrefs(JSON.parse(localStorage.getItem(PREF_KEY)||'{}'));}catch(e){} // blocked storage or a bad save: the defaults stay
 const RM_DEV=matchMedia('(prefers-reduced-motion: reduce)');
 let RM=PREF.less??RM_DEV.matches; // less motion: views jump instead of flying, and changes happen at once
@@ -442,7 +459,7 @@ const nTxt=n=>String(Math.round(n*10)/10);
 const dTxt=d=>d<.01?(d*1000).toFixed(1)+' mm':(d*100).toFixed(1)+' cm';
 const fdTxt=()=>mTxt(S.fd);
 // The light of the moment, set by updateLight(). ev: the scene's light value at ISO 100 (midday sun ≈ 14).
-const EV_NOON=Math.log2(250*64), LIT={ev:EV_NOON,eye:1,el:55,lamp:0,lampD:1,sleep:0,dew:0,spark:0,ill:[1,1,1]};
+const EV_NOON=Math.log2(250*64), LIT={ev:EV_NOON,eye:1,el:55,lamp:0,lampD:1,sleep:0,ff:0,dew:0,spark:0,ill:[1,1,1]};
 // 0 = what the light meter asks for; at midday that is f/8, 1/250 s, ISO 100
 const ev=()=>Math.log2(SH[S.sh]*ISO[S.iso]/100/(AP[S.ap]**2))+LIT.ev;
 // White balance gains, applied in linear light. Auto corrects about half of the light's colour cast, as cameras do.
@@ -474,7 +491,6 @@ const row=(k,w)=>`<div class="ctl"><div class="ctlh"><label for="c${w}${k}">${CT
 
 /* ---------- renderer ---------- */
 const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
 renderer.setClearColor(0x000000,0);
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=T.PCFSoftShadowMap;
@@ -634,12 +650,27 @@ const camG=new T.Group();tilt.add(camG);
 const bodyD=new T.Group(),bodyM=new T.Group(),sensG=new T.Group();camG.add(sensG);
 const mBody=std(0x1c1d1f,{roughness:.62}),mTrim=std(0x2a2c2f,{roughness:.45}),mRub=std(0x131415,{roughness:.92}),mMetal=std(0xc8ccd2,{roughness:.28,metalness:1}),mDark=std(0x0d0d0e,{roughness:.5,metalness:.2});
 const mGlass=new T.MeshPhysicalMaterial({color:0xa6d6ff,roughness:.05,metalness:0,transparent:true,opacity:.3,clearcoat:1,clearcoatRoughness:.05,depthWrite:false,side:T.DoubleSide});
+// The mode dial on top of each body carries the shooting modes (XM in 5-logic.js) in DIAL's order, 90° apart. The frame
+// loop turns it so that the mode in use (S.xm) sits at a white line behind it, where you read it from behind the camera.
+const DIAL='pasm',DIALS=[],dialAt=m=>-DIAL.indexOf(m)*Math.PI/2;
+function modeDial(parent,r,h,p){
+ const g=new T.Group();g.position.set(p[0],p[1],p[2]);g.rotation.y=dialAt(S.xm);parent.add(g);DIALS.push(g);
+ tag(add(g,new T.CylinderGeometry(r,r,h,36),mTrim),'body',1);
+ const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');
+ x.fillStyle='#ececec';x.font='bold 46px sans-serif';x.textAlign='center';x.textBaseline='middle';x.translate(128,128);
+ // the bottom of the canvas faces the back of the camera; each letter stands on the rim, so the one at the line reads upright
+ for(const m of DIAL){x.fillText(m.toUpperCase(),0,84);x.rotate(-Math.PI/2);}
+ const tex=new T.CanvasTexture(c);tex.anisotropy=8;
+ tag(add(g,new T.CircleGeometry(r,36),std(0xffffff,{map:tex,transparent:true,roughness:.5,depthWrite:false}),[0,h/2+.001,0],[-Math.PI/2,0,0]),'body',1).renderOrder=1;
+}
+const mIdx=std(0xf2f2f2,{roughness:.5});
 // body shell; the grip and the lens mount are the same on both bodies
 tag(add(bodyD,rbox(1.36,.78,.5,.09),mBody,[0,-.06,-.05]),'body',1);
 tag(add(camG,rbox(.3,.72,.34,.12),mBody,[.53,-.09,-.33]),'body',1);
 tag(add(bodyD,prof([[-.25,.3],[.2,.3],[.2,.5],[.1,.6],[-.09,.6],[-.25,.43]],.44,.02),mBody),'body',1);
 tag(add(camG,lathe([[.25,.3],[.315,.3],[.315,.335],[.25,.335]]),mMetal,[0,A,0]),'body',1);
-tag(add(bodyD,new T.CylinderGeometry(.12,.12,.06,36),mTrim,[-.43,.36,-.03]),'body',1);
+modeDial(bodyD,.12,.06,[-.43,.36,-.03]);
+tag(add(bodyD,new T.BoxGeometry(.008,.003,.03),mIdx,[-.43,.3315,.115]),'body',1); // the dial's line, on the top plate
 tag(add(bodyD,new T.BoxGeometry(.16,.016,.14),mMetal,[0,.615,-.02]),'body',1);
 [[.42,.12],[.42,0],[.53,-.06],[.42,-.2]].forEach(([x,y])=>tag(add(bodyD,new T.CylinderGeometry(.03,.03,.02,20),mTrim,[x,y,.205],[Math.PI/2,0,0]),'body',1));
 tag(add(camG,new T.BoxGeometry(.15,.42,.12),std(0x4a4d52),[.53,-.2,-.35]),'body');
@@ -783,7 +814,8 @@ const lcd=tag(add(sensG,new T.PlaneGeometry(.6,.4),new T.MeshBasicMaterial({map:
 const ZM=-.255, EVY=.415;
 tag(add(bodyM,rbox(1.36,.76,.25,.08),mBody,[0,-.065,-.175]),'body',1);
 tag(add(bodyM,prof([[-.27,.3],[-.05,.3],[-.05,.5],[-.09,.53],[-.21,.53],[-.27,.46]],.34,.02),mBody),'body',1);
-tag(add(bodyM,new T.CylinderGeometry(.1,.1,.05,36),mTrim,[-.43,.335,-.16]),'body',1);
+modeDial(bodyM,.1,.05,[-.43,.335,-.16]);
+tag(add(bodyM,new T.BoxGeometry(.008,.03,.003),mIdx,[-.43,.26,-.0485]),'body',1); // the dial's line: the top has no room behind the dial, so on the back
 tag(add(bodyM,new T.BoxGeometry(.15,.016,.13),mMetal,[0,.548,-.16]),'body',1);
 [[.42,.12],[.42,0],[.53,-.06],[.42,-.2]].forEach(([x,y])=>tag(add(bodyM,new T.CylinderGeometry(.03,.03,.02,20),mTrim,[x,y,-.045],[Math.PI/2,0,0]),'body',1));
 tag(add(bodyM,new T.BoxGeometry(.15,.1,.02),std(0x202226,{roughness:.4,metalness:.3}),[0,EVY,-.235]),'eyepiece');
@@ -851,6 +883,9 @@ const SUBJ={
  bridge:{name:'Stone bridge',p:V(),lens:'wide',tip:'Use the wide-angle lens. It takes in the bridge, the stream and the waterfall in one picture.',how:'The stream leads the eye from the bridge to the waterfall. At 10 mm near things look big and far things look small, so the scene seems deep.'},
  oak:{name:'Oak and swing',p:V(),lens:'wide',tip:()=>'The oak is about 5 m tall and '+away(SUBJ.oak.p)+' away. The wide-angle lens fits all of it in the frame.',how:'At 10 mm the whole tree fits. Tilt the camera up and the trunk seems to lean back: wide lenses do this to tall things. The swing moves in the wind, so a long shutter time blurs it.'},
  waterfall:{name:'Waterfall',p:V(),lens:'zoom',tip:'The all-round zoom suits it: zoom from the whole hill in to the falling water.',how:'A short shutter time, such as 1/1000 s, freezes the drops. A long one, such as 1/2 s, turns the water into soft white lines. In bright sun even f/22 needs about 1/30 s. Wait for blue hour: then 1/2 s at f/8 is about right.'},
+ fireflies:{name:'Fireflies',p:V(),lens:'zoom',tip:'Use the all-round zoom at about 35 mm. Then the whole meadow fits in the frame.',
+  how:()=>LIT.ff>.5?'Each one flashes for half a second every 5 or 6 s, and climbs while it flashes, so in a long exposure each flash draws a J. They show best at night: use 15 to 30 s at f/4 and ISO 100. The flashes add up, and there is little noise.'
+   :'By day they rest in the long grass and the low bushes by the stream. They start to fly at blue hour, so come back then.'},
  train:{name:'Steam train',p:V(),lens:'zoom',moving:true,tip:'Use the all-round zoom: wide while it runs behind the trees, longer when it crosses the sea.',how:'The camera follows it and keeps it in focus (continuous AF). At 1/1000 s everything is sharp. At 1/15 s the train stays sharp, because the camera turns with it, but the land behind it blurs. This is called panning. In full sun, 1/15 s is too bright even at f/22, so try it at golden hour.',night:'Its lamp and windows are lit. The camera turns with it, so with a long shutter time the train stays sharp while the land blurs.'},
  propeller:{name:'Propeller',p:V(),lens:'zoom',tip:'Use the all-round zoom at about 50 mm. Then the whole propeller fits in the frame.',how:propHow},
  bee:{name:'Bumblebee',p:V(),lens:'macro',tip:'It is about 2 cm long. The macro lens can make it fill much of the frame.',how:'It visits three thistles and stays on each for about two seconds. Wait until it lands, then shoot. Its wings beat about 200 times a second, so they blur at almost any shutter time.',night:'It sleeps on the thistle, holding on with its legs. It waits for the morning sun to warm it.'},
@@ -864,6 +899,11 @@ const SUBJ={
 };
 // night lights: materials that glow after sunset, with their day and night emissive colours
 const LAMPS=[],lamp=(m,day,night,k)=>{m.emissiveIntensity=1;LAMPS.push({m,day:new T.Color(day),night:new T.Color(night),k});return m;};
+// Lights that move draw trails in a long exposure (see trailRun in 6-capture.js). Each entry has on(): whether it shines
+// in this light; at(t,add,eye): calls add(point, radius in m, linear colour) for each of its points at world time t, the
+// same points in the same order every time (eye: the camera's position); and show(v): hides or shows its own glow in the
+// scene, which the photo leaves out while the trail pass draws it.
+const TRAILS=[];
 // one geometry from [geometry, matrix] pairs: each copy is made non-indexed and moved by its matrix. Vertex colours are
 // kept when any part has them; a part without them counts as white.
 function joinGeo(parts){
@@ -1367,7 +1407,7 @@ function setWorld(t){
  smoke.forEach((m,i)=>{const u=(t*.22+i/smoke.length)%1;m.position.set(chimTop.x+u*.5,chimTop.y+u*1.7,chimTop.z+u*.25);m.scale.setScalar(.1+u*.3);m.material.opacity=(1-u)*.7;});
  clouds.forEach((c,i)=>{const a=t*.015+i*2.1;c.position.set(Math.cos(a)*8.5,8+i*.6,Math.sin(a)*8.5);});
  seaU.uT.value=t;
- toucanAnim(t);dragonAnim(t);butterflyAnim(t);ladyAnim(t);sheepAnim(t);cabinAnim(t);moreAnim(t);rimAnim(t);propAnim(t);
+ toucanAnim(t);dragonAnim(t);butterflyAnim(t);ladyAnim(t);sheepAnim(t);cabinAnim(t);moreAnim(t);rimAnim(t);propAnim(t);ffAnim(t);
 }
 // Every animal moves as a pure function of time, so a long exposure can sample any moment of it.
 const seg=(u,a,b)=>clamp((u-a)/(b-a),0,1), arc=v=>Math.sin(Math.PI*v);
@@ -1786,9 +1826,10 @@ const train={cars:[],puffs:[],rods:[]},TRAIN_T=30; // one lap every 30 s, the co
  wadd(L,new T.CylinderGeometry(.045,.035,.2,12),blk,[0,.58,.48]); // chimney
  wadd(L,new T.SphereGeometry(.065,12,8),brass,[0,.5,.2]);
  wadd(L,new T.BoxGeometry(.42,.4,.34),green,[0,.38,-.38]);wadd(L,new T.BoxGeometry(.48,.04,.42),blk,[0,.6,-.38]); // cab and its roof
- wadd(L,new T.BoxGeometry(.43,.12,.14),lamp(wm(0x2a2a2a),0,0xff8a3a,1.4),[0,.47,-.3]); // cab windows: the fire glows at night
+ const fire=lamp(wm(0x2a2a2a),0,0xff8a3a,1.4),head=lamp(std(0xfff2c8,{roughness:.3}),0,0xfff0c0,3);
+ wadd(L,new T.BoxGeometry(.43,.12,.14),fire,[0,.47,-.3]); // cab windows: the fire glows at night
  wadd(L,new T.BoxGeometry(.44,.08,.04),red,[0,.17,.57]);
- add(L,new T.SphereGeometry(.035,10,8),lamp(std(0xfff2c8,{roughness:.3}),0,0xfff0c0,3),[0,.3,.59]); // head lamp
+ add(L,new T.SphereGeometry(.035,10,8),head,[0,.3,.59]); // head lamp
  [-1,1].forEach(x=>wadd(L,new T.CylinderGeometry(.05,.05,.18,10),blk,[x*.17,.2,.38],[Math.PI/2,0,0]));
  [.22,-.02,-.26].forEach(z=>[-1,1].forEach(x=>wadd(L,new T.CylinderGeometry(.1,.1,.035,16),red,[x*.21,.1,z],[0,0,Math.PI/2])));
  [-1,1].forEach(x=>train.rods.push(wadd(L,new T.BoxGeometry(.015,.02,.5),steel,[x*.235,.1,-.02]))); // side rods: they circle as the wheels turn
@@ -1798,7 +1839,21 @@ const train={cars:[],puffs:[],rods:[]},TRAIN_T=30; // one lap every 30 s, the co
  for(let i=0;i<2;i++){const c=car(.85);wadd(c,new T.BoxGeometry(.44,.34,.8),maroon,[0,.37,0]);wadd(c,new T.BoxGeometry(.446,.1,.62),win,[0,.43,0]);
   wadd(c,new T.BoxGeometry(.48,.05,.84),roof,[0,.565,0]);wadd(c,new T.BoxGeometry(.3,.04,.7),roof,[0,.6,0]);[.27,-.27].forEach(z=>wadd(c,new T.BoxGeometry(.36,.1,.22),blk,[0,.12,z]));}
  for(let i=0;i<8;i++)train.puffs.push(add(world,new T.IcosahedronGeometry(1,1),new T.MeshStandardMaterial({color:0xf4f4f4,roughness:1,transparent:true,opacity:.6,depthWrite:false,flatShading:true})));
- train.puffs.forEach(m=>{m.userData.air=true;});}
+ train.puffs.forEach(m=>{m.userData.air=true;});
+ // In a long exposure the lamps draw trails (TRAILS): the head lamp, the fire in the cab windows and the coach windows,
+ // as points on the cars. n: the way a point faces, in its car's frame. A point is hidden when it faces away from the
+ // camera by more than f0, so only the near side of a coach shows. Each point is as bright as its lamp in the scene; a
+ // band of windows is a row of points 3 cm apart, each with the share k of the light where their discs overlap.
+ const pts=[],pt=(car,p,n,r,m,f0=-.15,k=1)=>{const o=new T.Object3D();o.position.set(p[0],p[1],p[2]);car.add(o);pts.push({o,n:V(...n),r,l:LAMPS.find(l=>l.m===m),f0,k});};
+ pt(L,[0,.3,.6],[0,0,1],.035,head,-.45); // seen from the side too, but not from behind
+ [-1,1].forEach(x=>{pt(L,[x*.216,.47,-.3],[x,0,0],.06,fire);for(const c of train.cars.slice(2))for(let i=0;i<19;i++)pt(c,[x*.224,.43,-.27+i*.03],[x,0,0],.05,win,-.15,.03/.1);});
+ const p=V(),n=V(),d=V(),c=new T.Color();
+ TRAILS.push({on:()=>LIT.lamp>.01,
+  at(t,add,eye){trainAnim(t);
+   for(const q of pts){q.o.getWorldPosition(p);n.copy(q.n).transformDirection(q.o.parent.matrixWorld);
+    const f=q.k*sm((n.dot(d.copy(eye).sub(p).normalize())-q.f0)/.4),b=q.l.k*LIT.lamp*LIT.lampD,k=q.l.night;
+    add(p,q.r,c.setRGB((k.r*b)**2.2*f,(k.g*b)**2.2*f,(k.b*b)**2.2*f));}}, // the lens shader takes the scene's colours to the power 2.2
+  show(v){if(!v)for(const m of[head,fire,win])m.emissive.setRGB(0,0,0);}});} // applyLight lights them again before the next render
 // compass angle of a point s metres along the train from the engine's centre (negative: behind it) at time t
 const trainDeg=(t,s)=>((t/TRAIN_T*360+s/TR*180/Math.PI+200)%360+360)%360;
 function onTrack(g,deg){const a=deg*Math.PI/180;g.position.set(-Math.sin(a)*TR,.14,-Math.cos(a)*TR);g.rotation.y=Math.atan2(-Math.cos(a),Math.sin(a));}
@@ -2036,6 +2091,56 @@ function propHow(){
  if(!ML())return a+'The shutter curtains cross the sensor in about '+shTxt(CT)+' s, so at 1/4000 s the blades bend only a little. Now switch to Mirrorless and use its electronic shutter.';
  if(!S.esh)return a+'The curtains cross the sensor in about '+shTxt(CT)+' s, so at 1/4000 s the blades bend only a little. Now choose the electronic shutter and take the same photo.';
  return a+'The electronic shutter reads the rows from top to bottom in '+shTxt(RO)+' s. In that time the propeller turns once, so each row sees the blades at a different angle. They look bent, or broken into pieces.';}
+/* ---------- fireflies over a damp meadow by the stream ---------- */
+// Across the stream from the tripod's home, between the bridge and the pond, with firs and pines behind it: a few low
+// bushes and long grass. By day the fireflies rest there. From blue hour on (LIT.ff) they fly low over the grass, and
+// each one flashes for about half a second every 5 to 6 s while it climbs, as the common firefly of North America
+// (Photinus pyralis) does, so in a long exposure each flash draws a J. Path and flash are a pure function of time.
+const FF_C=polar(224,6.1),FF_R=1.25,FF=[]; // the meadow's centre and radius; the fireflies
+{const g=grp('fireflies',FF_C);let seed=5;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+ const bushes=[[-.62,.48,.3],[.78,-.18,.26],[.12,-.86,.24],[-.4,-.35,.17]],bushM=wm(0x2f5a2c,{vertexColors:true}); // [x, z, radius]
+ bushes.forEach(([x,z,r],i)=>wadd(g,clumpGeo(r,140+i,1,.3),bushM,[x,r*.6,z],null,[1,.8,1]));
+ // long grass: tufts of five thin blades that lean out, kept off the bushes
+ const blade=new T.ConeGeometry(.016,1,3,1),e=new T.Euler(),parts=[],tufts=[];blade.translate(0,.5,0);
+ for(let i=0;i<400&&tufts.length<30;i++){const a=rnd()*Math.PI*2,r=Math.sqrt(rnd())*FF_R,x=Math.cos(a)*r,z=Math.sin(a)*r;
+  if(bushes.some(([bx,bz,br])=>Math.hypot(x-bx,z-bz)<br+.08))continue;let top=0;
+  for(let k=0;k<5;k++){const h=.28+rnd()*.22;top=Math.max(top,h);
+   parts.push([blade,new T.Matrix4().compose(V(x+(rnd()-.5)*.05,0,z+(rnd()-.5)*.05),new T.Quaternion().setFromEuler(e.set(.15+rnd()*.3,rnd()*Math.PI*2,0,'YXZ')),V(1,h,1))]);}
+  tufts.push([x,top*.9,z]);}
+ wadd(g,shadeFaces(joinGeo(parts),61,.55,.2,0,.45),wm(0x6c9a3c,{vertexColors:true}));
+ // By day each one rests on a bush or at the top of a tuft; at night it flies round its own spot in the meadow.
+ for(let i=0;i<24;i++){const a=rnd()*Math.PI*2,r=Math.sqrt(rnd())*.55,b=bushes[i%4],tf=tufts[Math.floor(rnd()*tufts.length)];
+  const rest=i%3?V(...tf):V(b[0]+(rnd()-.5)*b[2],b[2]*1.3,b[1]+(rnd()-.5)*b[2]);
+  FF.push({x:Math.cos(a)*r,y:.32+rnd()*.3,z:Math.sin(a)*r,rest,P:5+rnd(),ph:rnd()*6,
+   w:[0,1,2,3,4].map(()=>(.18+rnd()*.24)*(rnd()<.5?-1:1)),p:[0,1,2,3,4].map(()=>rnd()*6.3)});}}
+// Where firefly f is at time t, put into v; returns how bright its lantern is, 0 to 1. u is the time since its last
+// flash began: it climbs in a curve while it flashes, then sinks slowly until the next one.
+function ffAt(f,t,v){
+ const u=((t+f.ph)%f.P+f.P)%f.P,w=f.w,p=f.p,A=LIT.ff,climb=u<.5?.18*(u/.5)**2:.18*(1-(u-.5)/(f.P-.5));
+ v.set(lerp(f.rest.x,f.x+.55*Math.sin(w[0]*t+p[0])+.3*Math.sin(w[1]*t+p[1]),A),
+  lerp(f.rest.y,f.y+.1*Math.sin(w[2]*t+p[2])+climb,A),
+  lerp(f.rest.z,f.z+.55*Math.sin(w[3]*t+p[3])+.3*Math.sin(w[4]*t+p[4]),A)).add(FF_C);
+ return A*sm(u/.06)*(1-sm((u-.38)/.12));
+}
+// The lantern is a fixed light, so against the scene it grows brighter as the light fades. It is squeezed like the
+// lamps' (LIT.lampD), but less, so that at night a flash in a 30 s photo still draws a bright streak.
+const FF_RGB=new T.Color(.5,1,.04),ffGlow=()=>100*2**((8-LIT.ev)*.5); // yellow-green, about 560 nm, as linear light
+// In the 3D view, the live view and a photo shorter than 1/15 s, each one is a glowing point in FF_RGB's colour (here
+// in sRGB, as the lens shader expects). b: how bright, 0 to 1. uK: the strength for this view. uH: a soft halo for the
+// eye. uPx scales the size to the picture being drawn, which is about 800 pixels high.
+const ffM=new T.ShaderMaterial({uniforms:{uK:{value:0},uH:{value:0},uPx:{value:1}},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+ vertexShader:'attribute float b;uniform float uK;uniform float uPx;varying float vB;void main(){vB=b*uK;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=b>0.?uPx*clamp(50./-mv.z,3.,11.):0.;}',
+ fragmentShader:'uniform float uH;varying float vB;void main(){float d=length(gl_PointCoord-.5)*2.;if(d>1.)discard;gl_FragColor=vec4(vec3(.73,1.,.23)*vB*(exp(-d*d*8.)+uH*exp(-d*d*3.)*(1.-d)),1.);}'});
+const ffPts=(()=>{const geo=new T.BufferGeometry();geo.setAttribute('position',new T.BufferAttribute(new Float32Array(FF.length*3),3));geo.setAttribute('b',new T.BufferAttribute(new Float32Array(FF.length),1));
+ const p=new T.Points(geo,ffM);p.frustumCulled=false;p.raycast=()=>{}; // too small to click; the bushes and grass stand for them
+ p.onBeforeRender=r=>{const rt=r.getRenderTarget();ffM.uniforms.uPx.value=(rt?rt.height:r.domElement.height)/800;};world.add(p);return p;})();
+// eye: the 3D view, as the eye sees it; otherwise the camera, whose lens shader takes the colours to the power 2.2
+function ffLight(eye){const u=ffM.uniforms;u.uK.value=eye?1.3:(.5*ffGlow())**(1/2.2);u.uH.value=eye?.5:0;}
+const _ff=V(),_ffc=new T.Color();
+function ffAnim(t){const g=ffPts.geometry,pa=g.attributes.position,ba=g.attributes.b;FF.forEach((f,i)=>{ba.array[i]=ffAt(f,t,_ff);pa.setXYZ(i,_ff.x,_ff.y,_ff.z);});pa.needsUpdate=ba.needsUpdate=true;}
+// From 1/15 s a photo draws the flashes in the trail pass (TRAILS) instead: a lantern is about 5 mm across.
+TRAILS.push({on:()=>LIT.ff>0,at(t,add){const k=ffGlow();for(const f of FF){const b=ffAt(f,t,_ff);add(_ff,.005,_ffc.copy(FF_RGB).multiplyScalar(b*k));}},show(v){ffPts.visible=v;}});
+SUBJ.fireflies.p.copy(FF_C).setY(.45);
 
 /* ---------- time of day ---------- */
 // The sun rises at 6:00 over the sea and sets at 18:00 behind the pond, 55° high at noon, so evening light falls on the windmill.
@@ -2091,6 +2196,7 @@ function updateLight(){
  U.mL.value=.7*2**(EV_NOON-k.ev); // the moon is sunlit: it needs midday exposure
  // lamps have a fixed brightness, so against the scene they grow brighter as the light fades (squeezed, as night photos are)
  LIT.lampD=2**((8-k.ev)*.35/2.2);LIT.sleep=sm((-el-2)/5);
+ LIT.ff=sm((-el-1)/4); // the fireflies fly from blue hour until dawn (4a4-fireflies.js)
  // dew on the web forms in the evening and dries in the morning sun
  const h=S.tod;LIT.dew=h>=12?sm(h-21):1-sm((h-8)/1.5);
  // the low morning sun shines through the web from behind (the web is at compass 70°, the sun rises at 65°)
@@ -2110,6 +2216,7 @@ function applyLight(eye){
  cotL.intensity=1.2*lk;lhL.intensity=.9*lk;
  beamM.visible=L>.02;beamM.opacity=.2*L*(eye?1:Math.sqrt(LIT.lampD));
  plane.strobe.emissive.setScalar(plane.flash?8*lk:0);
+ ffLight(eye);
  const dw=LIT.dew,sp=LIT.spark*k;web.drops.visible=dw>.01;web.dewM.opacity=.9*dw;
  web.dewM.emissive.setRGB(1,.85,.6).multiplyScalar(.75*sp*dw);web.silkM.emissive.setRGB(1,.88,.7).multiplyScalar(.5*sp);
 }
@@ -2342,7 +2449,7 @@ function goCtl(k){if(CTL[k].cam&&CTL[k].cam())setXm(k==='ap'?'a':'s');const i=$(
 // While the card covers the middle of the 3D view, the picture shifts right by half the card's width, so the camera
 // sits in the middle of the free space.
 let shiftT=0,shiftC=0;
-function frameShift(){const c=$('#card');if(cardMin||matchMedia('(max-width:820px)').matches){shiftT=0;return;}const x=c.getBoundingClientRect().right-view.getBoundingClientRect().left;shiftT=x>view.clientWidth/2-60?x/2:0;}
+function frameShift(){const c=$('#card');if(cardMin||matchMedia('(max-width:820px)').matches){shiftT=0;return;}const x=(c.getBoundingClientRect().right-view.getBoundingClientRect().left)/uiK();shiftT=x>view.clientWidth/2-60?x/2:0;}
 function applyShift(){if(shiftC)cam.setViewOffset(vw,vh,-shiftC,0,vw,vh);else cam.clearViewOffset();}
 const val=v=>typeof v==='function'?v():v;
 function selectPart(id){sel=id&&parts().includes(P[id])?id:null;const p=sel&&P[sel];if(p)setCardMin(false);if(p&&p.cut!=null)setCut(p.cut);renderCard();if(p)viewFrom(val(partVal(p,'at')),val(partVal(p,'from')));}
@@ -2419,9 +2526,9 @@ function pick(ndc){
  }
  return null;
 }
-const ndc=V2(0,0);let pdn=null,hoverDirty=false,mx=0,my=0;
+const ndc=V2(0,0);let pdn=null,hoverDirty=false,mx=0,my=0; // mx, my: the pointer in the view's own pixels, where the label goes
 view.addEventListener('pointerdown',e=>{pdn={x:e.clientX,y:e.clientY,t:performance.now()};});
-view.addEventListener('pointermove',e=>{const r=view.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top;ndc.set(mx/r.width*2-1,-my/r.height*2+1);mouseIn=e.pointerType==='mouse';hoverDirty=mouseIn&&!e.buttons;});
+view.addEventListener('pointermove',e=>{const r=view.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,k=uiK();mx=x/k;my=y/k;ndc.set(x/r.width*2-1,-y/r.height*2+1);mouseIn=e.pointerType==='mouse';hoverDirty=mouseIn&&!e.buttons;});
 view.addEventListener('pointerleave',e=>{hover=null;mouseIn=false;tip.hidden=true;view.style.cursor='';if(e.pointerType==='mouse')ring.visible=false;});
 view.addEventListener('pointerup',e=>{
  if(!pdn)return;const far=Math.hypot(e.clientX-pdn.x,e.clientY-pdn.y)>6||performance.now()-pdn.t>600;pdn=null;if(far)return;
@@ -2450,9 +2557,9 @@ let wz=null; // the gesture: v, the slider value including the part of a step st
 const ZARC=180; // degrees of the ring for a lens's whole zoom range
 let zoomFor=null, // the lens the ring was built for
  zoomA=0; // the angle the ring is drawn at: it follows the lens in the frame loop (zoomTurn)
-function zoomPlace(x,y){
- const s=zoomI.offsetParent.getBoundingClientRect(),up=y-s.top+80+zoomI.lastChild.offsetHeight+14>s.height;
- zoomI.classList.toggle('up',up);zoomI.style.left=x-s.left+'px';zoomI.style.top=y-s.top-(up?zoomI.offsetHeight-80:80)+'px';
+function zoomPlace(x,y){ // x, y: the pointer on screen; the ring goes there in its parent's own pixels
+ const s=zoomI.offsetParent.getBoundingClientRect(),k=uiK(),px=(x-s.left)/k,py=(y-s.top)/k,up=py+80+zoomI.lastChild.offsetHeight+14>s.height/k;
+ zoomI.classList.toggle('up',up);zoomI.style.left=px+'px';zoomI.style.top=py-(up?zoomI.offsetHeight-80:80)+'px';
 }
 function zoomBuild(){
  const l=L(),zm=l.f[1]>l.f[0],u=f=>Math.log(f/l.f[0])/Math.log(l.f[1]/l.f[0]);zoomFor=S.lens;
@@ -2514,6 +2621,7 @@ const spotRay=new T.Raycaster(),_sp=V(),_down=V(0,-1,0),_sph=new T.Sphere();
 function spotBlock(x,z){
  if(Math.hypot(x,z)>TR-1.55)return'In the way: the railway.'; // the feet, 0.95 m out, stay clear of the bank (0.45 m inside the track)
  for(const s of flock)if(Math.hypot(x-s.home.x,z-s.home.z)<s.roam+1.05)return'In the way: a sheep.'; // the ground each one wanders over
+ if(Math.hypot(x-FF_C.x,z-FF_C.z)<FF_R+1.05)return'In the way: the fireflies\' meadow.'; // they fly over all of it
  const near=[];world.traverseVisible(o=>{if(!o.isMesh||o.userData.soft)return;
   if(!o.isInstancedMesh){const g=o.geometry;if(!g.boundingSphere)g.computeBoundingSphere();_sph.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);if(Math.hypot(_sph.center.x-x,_sph.center.z-z)>_sph.radius+1.05)return;}
   near.push(o);});
@@ -2545,7 +2653,7 @@ dispBox.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;
 dispBox.addEventListener('pointermove',e=>{
  if(!dd||swapping)return;if(!dd.m&&Math.hypot(e.clientX-dd.x,e.clientY-dd.y)<6)return;
  if(!dd.m){dd.m=true;track=null;setAimKey(null);toLive();}
- const k=vfov()/dispBox.clientHeight;S.yaw+=(e.clientX-dd.lx)*k;S.pitch=clamp(S.pitch+(e.clientY-dd.ly)*k,-.6,.7);aimYaw=S.yaw;aimPitch=S.pitch;dd.lx=e.clientX;dd.ly=e.clientY;
+ const k=vfov()/dispBox.getBoundingClientRect().height;S.yaw+=(e.clientX-dd.lx)*k;S.pitch=clamp(S.pitch+(e.clientY-dd.ly)*k,-.6,.7);aimYaw=S.yaw;aimPitch=S.pitch;dd.lx=e.clientX;dd.ly=e.clientY;
 });
 dispBox.addEventListener('pointerup',e=>{
  if(!dd)return;const m=dd.m;dd=null;if(m){pendingAF=S.af;return;}
@@ -2562,6 +2670,7 @@ function takePrefs(p){
  for(const k of['fly','slow','tips'])if(typeof p[k]==='boolean')PREF[k]=p[k];
  if(p.less===null||typeof p.less==='boolean')PREF.less=p.less;
  if(['auto','light','dark'].includes(p.theme))PREF.theme=p.theme;
+ if([80,90,100].includes(p.size))PREF.size=p.size;
 }
 function setPref(k,v){
  PREF[k]=v;applyPrefs();
@@ -2574,6 +2683,9 @@ function applyPrefs(){
  const r=document.documentElement;RM=PREF.less??RM_DEV.matches;r.classList.toggle('rm',RM);
  if(PREF.theme!=='auto'){r.dataset.theme=PREF.theme;themeSet=true;}else if(themeSet){delete r.dataset.theme;themeSet=false;}
  document.querySelectorAll('[data-th]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.th===PREF.theme)));
+ const k=uiK();if(PREF.size<100)r.dataset.size=PREF.size;else delete r.dataset.size;
+ document.querySelectorAll('[data-sz]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.sz===PREF.size)));
+ if(uiK()!==k){viewSize();dispSize();} // the preview keeps its own size, so its ResizeObserver does not run
  $('#pFly').checked=PREF.fly;$('#pLess').checked=RM;$('#pTips').checked=PREF.tips;
  const s=$('#pSlow');s.checked=PREF.slow&&!RM;s.disabled=RM; // with less motion the steps always run fast (see capture)
  $('#pSlowH').textContent=RM?'Off while Less motion is on: the steps run fast.':'Each step waits, so you can read it and watch it in 3D.';
@@ -2648,6 +2760,83 @@ function subjectName(){
  if(afName)return afName;
  for(const k in SUBJ){if(SUBJ[k].sky&&LIT.el>-2)continue;const a=f.angleTo(SUBJ[k].p.clone().sub(o));if(a<ba){ba=a;best=SUBJ[k].name;}}return best;
 }
+// Lights that move (TRAILS, in 4-world.js) draw their trails in a pass of their own. The sub-frames cannot draw them:
+// each one is turned into 8-bit colour before they are averaged, so a lamp that crosses a pixel in a moment keeps only
+// its share of the exposure, and with sub-frames up to 1 s apart it draws a row of dots. Here each light is drawn as a
+// run of discs along its path, close enough to join up, and its light is added up over the whole exposure in a
+// half-float buffer, capG. A disc is as big as the light, the lens blur at its distance or 1.2 pixels, whichever is the
+// largest, with the light spread over it. Where the scene is nearer (the depth of the sub-frame), the disc is hidden.
+// A light out of focus is hidden by the share of its footprint that is hidden, all over its disc: what stands in front
+// of it is about as blurred, so it dims the disc softly instead of cutting a sharp piece out of it. vK: how sharp the
+// disc is, from 0 (blurred far past the light's size) to 1 (in focus, where each pixel is tested on its own).
+let capG=null,trailN=0;
+const TRAIL_N=1<<16,trailScene=new T.Scene(),trailPts=(()=>{const g=new T.BufferGeometry();
+ [['position',3],['col',3],['rad',1]].forEach(([k,n])=>g.setAttribute(k,new T.BufferAttribute(new Float32Array(TRAIL_N*n),n).setUsage(T.DynamicDrawUsage)));
+ const seen=`uniform sampler2D tD;uniform vec2 uRes;uniform float uN;uniform float uF;
+float seen(vec2 uv,float z){float d=texture2D(tD,uv).x*2.-1.;return 2.*uN*uF/(uF+uN-d*(uF-uN))<z*.97-.02?0.:1.;}\n`; // 0 where the scene is in front at uv
+ const m=new T.ShaderMaterial({uniforms:{tD:{value:null},uRes:{value:V2(1,1)},uN:{value:.05},uF:{value:400},uFp:{value:1},uFocus:{value:5},uCoc:{value:0},uMax:{value:12}},
+  transparent:true,depthTest:false,depthWrite:false,blending:T.AdditiveBlending,
+  // r0: the light's own radius in pixels (uFp: pixels per unit at 1 m); the lens blur is worked out as in the lens shader
+  vertexShader:seen+`attribute vec3 col;attribute float rad;uniform float uFp;uniform float uFocus;uniform float uCoc;uniform float uMax;varying vec3 vC;varying float vR;varying float vZ;varying float vK;varying float vF;
+void main(){vec4 mv=modelViewMatrix*vec4(position,1.);float z=-mv.z,r0=rad/z*uFp,R=max(max(r0,min(uCoc*abs(z-uFocus)/z,uMax)),1.2);
+ vC=col*r0*r0/(R*R);vR=R;vZ=z;vK=min(1.,r0/R);gl_Position=projectionMatrix*mv;
+ vec2 p=gl_Position.xy/gl_Position.w*.5+.5,e=.7*max(r0,.5)/uRes;
+ vF=(seen(p,z)+seen(p+vec2(e.x,0.),z)+seen(p-vec2(e.x,0.),z)+seen(p+vec2(0.,e.y),z)+seen(p-vec2(0.,e.y),z))*.2;gl_PointSize=2.*R+2.;}`,
+  fragmentShader:seen+`varying vec3 vC;varying float vR;varying float vZ;varying float vK;varying float vF;
+void main(){float k=clamp(vR+.5-length(gl_PointCoord-.5)*(2.*vR+2.),0.,1.)*mix(vF,seen(gl_FragCoord.xy/uRes,vZ),vK);
+ if(k<=0.)discard;gl_FragColor=vec4(vC*k,1.);}`});
+ const p=new T.Points(g,m);p.frustumCulled=false;trailScene.add(p);return p;})();
+const _tw=V(),_tv=V(),_te=V(),_tc=new T.Color(),_tm=new T.Matrix4(),_ti=new T.Matrix4(),trailCam=new T.PerspectiveCamera(),trailA=[],trailB=[];
+// From world time t0 to t1 of an exposure t seconds long, adds each light's path to capG, in the rows y0..y1 (counted
+// from the bottom). Each light is placed every 25 ms, and between two places it gets a disc every half radius on
+// screen, each with its share of the time. pose(time), when given, turns the camera as it is at that time (panning):
+// each place is then put where the camera saw it at that moment, and all are drawn from the pose of this sub-frame.
+function trailRun(t0,t1,t,y0,y1,pose){
+ const cam=dslrCam,src=TRAILS.filter(s=>s.on());cam.updateWorldMatrix(true,false);_tm.copy(cam.matrixWorld);
+ _tm.decompose(trailCam.position,trailCam.quaternion,trailCam.scale);trailCam.projectionMatrix.copy(cam.projectionMatrix);trailCam.projectionMatrixInverse.copy(cam.projectionMatrixInverse);
+ const W=capG.width,H=capG.height,pr=cam.projectionMatrix,fp=H/2/Math.tan(cam.fov*Math.PI/360),M=Math.max(4,Math.ceil((t1-t0)/.025)),dt=(t1-t0)/M,w0=dt/t;
+ const g=trailPts.geometry.attributes,P=g.position.array,C=g.col.array,R=g.rad.array;
+ // per point: x y z as the sub-frame's camera sees it, radius, r g b, then x y on screen and the distance in front of the camera
+ const put=b=>(p,r,c)=>{_tw.copy(p).applyMatrix4(_ti);const z=-_tw.z;_tv.copy(_tw).applyMatrix4(_tm);_tw.applyMatrix4(pr);b.push(_tv.x,_tv.y,_tv.z,r,c.r,c.g,c.b,(_tw.x+1)*W/2,(_tw.y+1)*H/2,z);};
+ for(let j=0;j<=M;j++){const tj=t0+j*dt;
+  if(pose||!j){if(pose){pose(tj);cam.updateWorldMatrix(true,false);}_ti.copy(cam.matrixWorld).invert();cam.getWorldPosition(_te);}
+  src.forEach((s,k)=>{const a=trailA[k]||(trailA[k]=[]),b=trailB[k]||(trailB[k]=[]);b.length=0;s.at(tj,put(b),_te);
+   if(j&&a.length===b.length)for(let i=0;i<b.length;i+=10){
+    const za=a[i+9],zb=b[i+9];if(za<.1||zb<.1||a[i+4]+a[i+5]+a[i+6]+b[i+4]+b[i+5]+b[i+6]<=0)continue; // behind the camera, or dark
+    const xa=a[i+7],ya=a[i+8],xb=b[i+7],yb=b[i+8];
+    if(Math.max(xa,xb)<-60||Math.min(xa,xb)>W+60||Math.max(ya,yb)<y0-60||Math.min(ya,yb)>y1+60)continue; // outside these rows, with room for the lens blur
+    const m=Math.min(256,Math.ceil(Math.hypot(xb-xa,yb-ya)/(.5*Math.max(1.2,Math.min(a[i+3]/za,b[i+3]/zb)*fp)))||1),w=w0/m;
+    if(trailN+m>TRAIL_N)trailDraw(y0,y1);
+    for(let q=0;q<m;q++){const u=(q+.5)/m,v=1-u,o=trailN++;
+     P[o*3]=a[i]*v+b[i]*u;P[o*3+1]=a[i+1]*v+b[i+1]*u;P[o*3+2]=a[i+2]*v+b[i+2]*u;R[o]=a[i+3]*v+b[i+3]*u;
+     C[o*3]=(a[i+4]*v+b[i+4]*u)*w;C[o*3+1]=(a[i+5]*v+b[i+5]*u)*w;C[o*3+2]=(a[i+6]*v+b[i+6]*u)*w;}}
+   trailA[k]=b;trailB[k]=a;});}
+ trailDraw(y0,y1);
+}
+function trailDraw(y0,y1){
+ if(!trailN)return;const g=trailPts.geometry,u=trailPts.material.uniforms,pu=postCap.uniforms,ac=renderer.autoClear;
+ [['position',3],['col',3],['rad',1]].forEach(([k,n])=>{const a=g.attributes[k];a.updateRange.offset=0;a.updateRange.count=trailN*n;a.needsUpdate=true;});
+ g.setDrawRange(0,trailN);
+ u.tD.value=capH.depthTexture;u.uRes.value.set(capG.width,capG.height);u.uN.value=dslrCam.near;u.uF.value=dslrCam.far;u.uFp.value=capG.height/2/Math.tan(dslrCam.fov*Math.PI/360);
+ u.uFocus.value=pu.uFocus.value;u.uCoc.value=pu.uCoc.value;u.uMax.value=pu.uMax.value; // as setPost left them for this sub-frame
+ renderer.autoClear=false;capG.scissor.set(0,y0,capG.width,y1-y0);capG.scissorTest=true;
+ renderer.setRenderTarget(capG);renderer.render(trailScene,trailCam);renderer.autoClear=ac;capG.scissorTest=false;trailN=0;
+}
+// The summed light through the rest of the lens shader: distortion, exposure, white balance and vignetting. It goes to
+// 8 bits as (x/(1+x))^(1/2.2), which keeps faint light fine and bright light apart; TL undoes that.
+const trailPost=new T.ShaderMaterial({uniforms:{tC:{value:null},uExpo:{value:1},uVig:{value:0},uDist:{value:0},uWB:{value:V(1,1,1)}},vertexShader:quadVS,depthTest:false,depthWrite:false,
+ fragmentShader:`uniform sampler2D tC;uniform float uExpo;uniform float uVig;uniform float uDist;uniform vec3 uWB;varying vec2 vUv;
+void main(){vec2 q0=vUv-.5,qa=q0*vec2(1.5,1.);vec2 uv=.5+q0*(1.+uDist*dot(qa,qa))/(1.+uDist*.8125);
+ vec3 x=texture2D(tC,uv).rgb*uExpo*uWB*(1.-uVig*dot(q0,q0)*1.6);gl_FragColor=vec4(pow(x/(1.+x),vec3(1./2.2)),1.);}`});
+const TL=Float32Array.from({length:256},(_,i)=>{const y=Math.min((i/255)**2.2,.995);return y/(1-y);});
+function trailEnd(){
+ const u=trailPost.uniforms,p=postCap.uniforms;u.tC.value=capG.texture;for(const k of['uExpo','uVig','uDist'])u[k].value=p[k].value;u.uWB.value.copy(p.uWB.value);
+ quad.material=trailPost;renderer.setRenderTarget(capL);renderer.render(qScene,qCam);
+ const g=new Uint8Array(capL.width*capL.height*4);renderer.readRenderTargetPixels(capL,0,0,capL.width,capL.height,g);return g;
+}
+// A photo pixel (0 to 255) back to the light before the lens shader's highlight roll-off and gamma, and forward again
+const unTone=v=>{const c=(Math.max(0,v)/255)**2.2;return c<=.8?c:.8-.2*Math.log(Math.max(1e-4,1-(c-.8)/.2));};
+const reTone=x=>255*Math.min(1,x>.8?.8+.2*(1-Math.exp(-(x-.8)/.2)):x)**(1/2.2);
 // Renders the exposure as several sub-frames spread over the shutter time (motion blur) with
 // sub-pixel jitter (anti-aliasing), then adds sensor noise and builds the RAW-like stages.
 // T0 is the world time when the exposure starts: the press of the button, not the end of the slowed-down steps.
@@ -2659,6 +2848,13 @@ function capture(T0=wt){
  const W=capL.width,H=capL.height,t=SH[S.sh],n=t>=2?32:t>=1/30?16:t>=1/250?8:4,N=AP[S.ap],ex=2**ev(),es=ML()&&S.esh;
  const nb=es?clamp(Math.round(96/n),3,24):1,bh=H/nb,acc=new Float32Array(W*H*3),buf=new Uint8Array(W*Math.min(H,Math.ceil(2*bh)+2)*4),wb=wbGain(),aim0=[S.yaw,S.pitch,aimYaw,aimPitch];
  applyLight(false);SKYU.uPix.value=vfov()/capH.height;headLight.intensity=0;waterSmear(t/n);
+ // From 1/15 s a moving light's trail is drawn on its own (trailRun). In a shorter time the sub-frames lie close
+ // enough to join up, and the lamps keep their own shapes in the scene. The pass needs a float buffer (HDR): in 8 bits
+ // each small step of light would round to nothing.
+ const trail=HDR&&t>=1/15&&TRAILS.some(s=>s.on());
+ if(trail){if(!capG)capG=new T.WebGLRenderTarget(W,H,{type:T.HalfFloatType,depthBuffer:false});
+  const cc=renderer.getClearColor(_tc).getHex(),ca=renderer.getClearAlpha();renderer.setRenderTarget(capG);renderer.setClearColor(0,0);renderer.clear(true,false,false);renderer.setClearColor(cc,ca);
+  for(const s of TRAILS)s.show(false);}
  const mg=Math.ceil(.03*H)+2; // the depth-of-field blur reaches this far into the rows around a band
  prop.u.uRO.value=es?RO:CT;prop.u.uExp.value=t/n;prop.u.uRows.value=H; // the propeller works out each row's moment itself.
  // The curtains also reach the rows one after another (CT), but only the propeller turns fast enough to show it.
@@ -2677,17 +2873,22 @@ function capture(T0=wt){
    renderer.setRenderTarget(capL);renderer.render(qScene,qCam);
    renderer.readRenderTargetPixels(capL,0,gy,W,rh,buf);
    for(let r=0;r<rh;r++){const q=w(yb-1-r);if(!q)continue;for(let i=r*W*4,j=(gy+r)*W*3,e=j+W*3;j<e;i+=4,j+=3){acc[j]+=q*buf[i];acc[j+1]+=q*buf[i+1];acc[j+2]+=q*buf[i+2];}}
+   if(trail){ // this band's own rows, from this sub-frame's start to its end
+    trailRun(T0+ro+t*k/n,T0+ro+t*(k+1)/n,t,Math.round(H-(b+1)*bh),Math.round(H-b*bh),track&&(tau=>{rimAnim(tau);point(trackP(),true);rig.rotation.y=aimYaw;tilt.rotation.x=aimPitch;}));}
   }
  }
  capH.scissorTest=capL.scissorTest=false;prop.u.uRO.value=0;prop.u.uExp.value=1/30;
+ const gl8=trail?trailEnd():null;if(trail)for(const s of TRAILS)s.show(true);
  if(track){[S.yaw,S.pitch,aimYaw,aimPitch]=aim0;rig.rotation.y=aimYaw;tilt.rotation.x=aimPitch;} // back to the live aim, so the 3D view does not jump
  dslrCam.clearViewOffset();setWorld(wt);waterSmear(0);headLight.intensity=HEAD;renderer.setRenderTarget(null);
  const iF=new ImageData(W,H),iFl=new ImageData(W,H),iMo=new ImageData(W,H),f=iF.data,fl=iFl.data,mo=iMo.data;
  const sig=2.2*Math.sqrt(ISO[S.iso]/100)*(1+clamp(-ev(),0,2)*.35); // a dark photo shows more noise; capped, since a sunlit moon on black sky is not a dark photo
  const hr=new Array(64).fill(0),hg=hr.slice(),hb=hr.slice(),hl=hr.slice();
  for(let y=0;y<H;y++){const sy=(H-1-y)*W;for(let x=0;x<W;x++){
-  const j=(sy+x)*3,o=(y*W+x)*4,nl=(Math.random()+Math.random()+Math.random()-1.5)*2*sig;
-  f[o]=acc[j]/n+nl+(Math.random()-.5)*1.7*sig;f[o+1]=acc[j+1]/n+nl+(Math.random()-.5)*1.7*sig;f[o+2]=acc[j+2]/n+nl+(Math.random()-.5)*1.7*sig;f[o+3]=255;
+  const j=(sy+x)*3,o=(y*W+x)*4,gi=(sy+x)*4,nl=(Math.random()+Math.random()+Math.random()-1.5)*2*sig;
+  let cr=acc[j]/n,cg=acc[j+1]/n,cb=acc[j+2]/n;
+  if(gl8&&(gl8[gi]|gl8[gi+1]|gl8[gi+2])){cr=reTone(unTone(cr)+TL[gl8[gi]]);cg=reTone(unTone(cg)+TL[gl8[gi+1]]);cb=reTone(unTone(cb)+TL[gl8[gi+2]]);} // the trails, added as light
+  f[o]=cr+nl+(Math.random()-.5)*1.7*sig;f[o+1]=cg+nl+(Math.random()-.5)*1.7*sig;f[o+2]=cb+nl+(Math.random()-.5)*1.7*sig;f[o+3]=255;
   const r=f[o],g=f[o+1],b=f[o+2];hr[r>>2]++;hg[g>>2]++;hb[b>>2]++;hl[(.2126*r+.7152*g+.0722*b)>>2]++;
   // unprocessed look: flat contrast, no white balance (green cast), less colour
   const m=(r+g+b)/3,fr=(18+.62*lerp(r,m,.3))*.82,fg=18+.62*lerp(g,m,.3),fb=(18+.62*lerp(b,m,.3))*.86;
@@ -2833,7 +3034,7 @@ pRow.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)<=Math.abs(e.deltaX)||pRo
 // A mouse drag slides the row. A drag that moved more than 5 px does not also press the part it ends on.
 let pDrag=null;
 pRow.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&!e.button)pDrag={x:e.clientX,l:pRow.scrollLeft,m:false};});
-addEventListener('pointermove',e=>{if(!pDrag)return;const dx=e.clientX-pDrag.x;if(!pDrag.m&&Math.abs(dx)<5)return;if(!pDrag.m){pDrag.m=true;pRow.classList.add('drag');}pRow.scrollLeft=pDrag.l-dx;});
+addEventListener('pointermove',e=>{if(!pDrag)return;const dx=e.clientX-pDrag.x;if(!pDrag.m&&Math.abs(dx)<5)return;if(!pDrag.m){pDrag.m=true;pRow.classList.add('drag');}pRow.scrollLeft=pDrag.l-dx/uiK();});
 addEventListener('pointerup',()=>{if(!pDrag)return;const m=pDrag.m;pDrag=null;pRow.classList.remove('drag');if(!m)return;
  const eat=e=>{e.stopPropagation();e.preventDefault();};pRow.addEventListener('click',eat,true);setTimeout(()=>pRow.removeEventListener('click',eat,true),0);});
 $('#cClose').onclick=()=>{selectPart(null);setCardMin(true);$('#cOpen').focus();};
@@ -2866,6 +3067,7 @@ sets.addEventListener('click',e=>{if(e.target===sets&&setsDown)sets.close();});
 sets.addEventListener('close',()=>$('#setB').focus({preventScroll:true}));
 for(const k of['fly','less','slow','tips'])$('#p'+k[0].toUpperCase()+k.slice(1)).onchange=e=>setPref(k,e.target.checked);
 document.querySelectorAll('[data-th]').forEach(b=>b.addEventListener('click',()=>setPref('theme',b.dataset.th)));
+document.querySelectorAll('[data-sz]').forEach(b=>b.addEventListener('click',()=>setPref('size',+b.dataset.sz)));
 RM_DEV.addEventListener('change',applyPrefs); // Less motion follows the device setting until it is set here
 $('#fix').onclick=balance;
 $('#tods').addEventListener('click',e=>{const b=e.target.closest('[data-tod]');if(b)goTime(TODS[b.dataset.tod][1]).then(xmTell);});
@@ -2970,7 +3172,7 @@ const btnAt=e=>e.target.closest?e.target.closest('button'):null;
 function openTip(b){
  clearTimeout(tipWait);const t=b.isConnected&&b.getClientRects().length&&tipText(b);if(!t){closeTip();return;}
  tipB=b;btip.textContent=t;btip.style.left=btip.style.top='0';btip.hidden=false;
- const r=b.getBoundingClientRect(),w=btip.offsetWidth,h=btip.offsetHeight,up=r.top-h-8;
+ const r=b.getBoundingClientRect(),k=uiK(),w=btip.offsetWidth*k,h=btip.offsetHeight*k,up=r.top-h-8; // drawn at the app's scale (.btip in the CSS)
  btip.style.left=clamp(r.left+r.width/2-w/2,4,innerWidth-w-4)+'px';btip.style.top=(up>=4?up:r.bottom+8)+'px';
 }
 function closeTip(){clearTimeout(tipWait);if(!btip.hidden)tipShut=performance.now();btip.hidden=true;tipB=null;}
@@ -3001,13 +3203,25 @@ addEventListener('keydown',e=>{if(e.key!=='Escape'||btip.hidden)return;closeTip(
 addEventListener('scroll',closeTip,true);addEventListener('resize',closeTip);
 
 /* ---------- sizes ---------- */
+// The size setting (PREF.size) draws the app smaller with a transform (.app in the CSS). uiK() is that scale: 1 at full
+// size and on a narrow screen. Pointer positions and getBoundingClientRect boxes are in screen pixels; an element's own
+// pixels inside the app (offsetWidth, clientWidth, style.left) are screen pixels divided by uiK().
+function uiK(){const s=getComputedStyle($('#app')).scale;return s==='none'?1:+s||1;}
 let vw=1,vh=1;
-const roView=new ResizeObserver(()=>{vw=Math.max(1,view.clientWidth);vh=Math.max(1,view.clientHeight);renderer.setSize(vw,vh,false);cam.aspect=vw/vh;cam.updateProjectionMatrix();frameShift();applyShift();});roView.observe(view);
+function viewSize(){
+ const k=uiK();vw=Math.max(1,view.clientWidth);vh=Math.max(1,view.clientHeight);
+ renderer.setPixelRatio(Math.min(devicePixelRatio,1.75)*k); // as many pixels as the view has on screen, at every size
+ renderer.setSize(vw,vh,false);cam.aspect=vw/vh;cam.updateProjectionMatrix();
+ controls.rotateSpeed=controls.panSpeed=1/k; // OrbitControls divides a mouse move by the view's own height
+ frameShift();applyShift();
+}
+new ResizeObserver(viewSize).observe(view);
 new ResizeObserver(frameShift).observe($('#card'));
-const ttlEl=$('.ttl');new ResizeObserver(()=>{stageEl.style.setProperty('--toph',Math.round(ttlEl.getBoundingClientRect().bottom-stageEl.getBoundingClientRect().top)+'px');}).observe(ttlEl);
+const ttlEl=$('.ttl');new ResizeObserver(()=>{stageEl.style.setProperty('--toph',Math.round((ttlEl.getBoundingClientRect().bottom-stageEl.getBoundingClientRect().top)/uiK())+'px');}).observe(ttlEl);
 // the room the camera back takes at the top of the panel, kept clear when a slider is scrolled into view
 const backEl=$('#camback');new ResizeObserver(()=>{$('#panel').style.setProperty('--cbh',getComputedStyle(backEl).position==='sticky'?backEl.offsetHeight+'px':'0px');}).observe(backEl);
-const roDisp=new ResizeObserver(()=>{const pr=Math.min(devicePixelRatio,2),w=Math.max(60,Math.round(dispBox.clientWidth*pr));disp.width=w;disp.height=Math.round(w/1.5);const lw=clamp(w,360,960),lh=Math.round(lw/1.5);if(liveL.width!==lw){liveL.setSize(lw,lh);liveH.setSize(Math.round(lw*1.5),Math.round(lh*1.5));}});roDisp.observe(dispBox);
+function dispSize(){const pr=Math.min(devicePixelRatio,2)*uiK(),w=Math.max(60,Math.round(dispBox.clientWidth*pr));disp.width=w;disp.height=Math.round(w/1.5);const lw=clamp(w,360,960),lh=Math.round(lw/1.5);if(liveL.width!==lw){liveL.setSize(lw,lh);liveH.setSize(Math.round(lw*1.5),Math.round(lh*1.5));}}
+new ResizeObserver(dispSize).observe(dispBox);
 
 /* ---------- per-frame ---------- */
 function updateBeams(ts){
@@ -3083,6 +3297,7 @@ function loop(now){
  dslrCam.position.z=-(ls.cam+(ls.fixedCam?0:zext));dslrCam.fov=vfov()*180/Math.PI;dslrCam.updateProjectionMatrix();
  lc.focus.rotation.z=Math.log(Math.min(S.fd,80))*.9;
  if(lc.zoom)lc.zoom.rotation.z+=(-zk()*ZRING-lc.zoom.rotation.z)*Math.min(1,dt*8);
+ for(const d of DIALS){let a=dialAt(S.xm)-d.rotation.y;a-=Math.round(a/(2*Math.PI))*2*Math.PI;d.rotation.y+=RM?a:a*Math.min(1,dt*8);} // the shorter way round
  const nt=stopDown||!ovf()||sel==='aperture'?AP[S.ap]:wideN();irisN=Math.exp(lerp(Math.log(irisN),Math.log(nt),Math.min(1,dt*7)));setIris(irisN);
  die.material.emissive.setRGB(.25*procGlow,.6*procGlow,procGlow*(.8+.2*Math.sin(ts*20)));
  led.material.emissive.setRGB(0,ledOn&&Math.sin(ts*18)>0?1:.04,0);
