@@ -992,9 +992,11 @@ const SUBJ={
 // night lights: materials that glow after sunset, with their day and night emissive colours
 const LAMPS=[],lamp=(m,day,night,k)=>{m.emissiveIntensity=1;LAMPS.push({m,day:new T.Color(day),night:new T.Color(night),k});return m;};
 // Lights that move draw trails in a long exposure (see trailRun in 6-capture.js). Each entry has on(): whether it shines
-// in this light; at(t,add,eye): calls add(point, radius in m, linear colour) for each of its points at world time t, the
-// same points in the same order every time (eye: the camera's position); and show(v): hides or shows its own glow in the
-// scene, which the photo leaves out while the trail pass draws it.
+// in this light; at(t,add,eye): calls add(point, radius in m, linear colour, slack in m) for each of its points at world
+// time t, the same points in the same order every time (eye: the camera's position); and show(v): hides or shows its own
+// glow in the scene, which the photo leaves out while the trail pass draws it. The pass hides a point behind the scene
+// as it stands in the middle of each sub-frame. A lamp on the front or back of a moving body, away from its near side,
+// then falls behind that body's side for half of each sub-frame: its slack, the body's width, lets it show.
 const TRAILS=[];
 // one geometry from [geometry, matrix] pairs: each copy is made non-indexed and moved by its matrix. Vertex colours are
 // kept when any part has them; a part without them counts as white.
@@ -1907,57 +1909,195 @@ const TR=12.1; // radius of the railway
  for(let i=0;i<n;i++){const a=i/n*Math.PI*2;o.position.set(Math.cos(a)*TR,.11,Math.sin(a)*TR);o.rotation.set(0,-a,0);o.updateMatrix();sl.setMatrixAt(i,o.matrix);} // sleepers across the rails
  sl.receiveShadow=true;sl.frustumCulled=false;world.add(sl);}
 
-// the steam train: engine, tender and two coaches, each facing +z with its origin on the rails
-const train={cars:[],puffs:[],rods:[]},TRAIN_T=30; // one lap every 30 s, the compass angle growing
-{const green=wm(0x24543c),blk=wm(0x1c1d20),red=wm(0xa8281e),brass=wm(0xc9a24a,{metalness:.5,roughness:.35}),maroon=wm(0x7a2232),roof=wm(0x3b3c40),steel=wm(0xb5b5b5,{metalness:.6});
+// The steam train: an engine, its tender and two coaches, in a classic European livery. Each car faces +z with its origin
+// on the rails, between them. Unlike the faceted world, the train is smooth and painted. Its fixed parts are merged per
+// material (mergeStatic); the wheels and the rods move, so they are added after that.
+const train={cars:[],puffs:[],wheels:[],rods:[]},TRAIN_T=30; // one lap every 30 s, the compass angle growing
+{const tm=(c,o)=>std(c,Object.assign({roughness:.45,envMapIntensity:.35},o||{})),shiny=o=>Object.assign({metalness:.8,roughness:.3,envMapIntensity:1},o);
+ const green=tm(0x1f5c3b,{roughness:.38}),blk=tm(0x17181b,{roughness:.6}),red=tm(0xa3241b,{roughness:.42}),line=tm(0xe3a634,{roughness:.4}),
+  brass=tm(0xd4a548,shiny()),copper=tm(0xbf6a3c,shiny()),steel=tm(0xaab0b6,shiny({roughness:.35})),
+  crimson=tm(0x7d1c26,{roughness:.38}),cream=tm(0xe5d4ab,{roughness:.42}),roofM=tm(0x5a5d62,{roughness:.75}),coal=wm(0x2a2a2e,{vertexColors:true}),
+  wheelM=tm(0xffffff,{vertexColors:true,side:T.DoubleSide,roughness:.4,metalness:.25});
+ // the night lights: the head lamps, the fire lighting the cab, the coach windows and the tail lamp
+ const head=lamp(tm(0xfff2c8,{roughness:.25}),0,0xfff0c0,3),fire=lamp(tm(0x2b2420,{side:T.BackSide}),0,0xff8a3a,.55),
+  hole=lamp(tm(0x2b2420),0,0xffa040,3),glass=lamp(tm(0x26343e,{roughness:.12,metalness:.4,envMapIntensity:1.2}),0,0xffc070,1.2),
+  tail=lamp(tm(0x5a0c0c,{roughness:.25}),0,0xff3322,2);
+ const I=new T.Matrix4(),M=(x,y,z)=>new T.Matrix4().makeTranslation(x,y,z);
  const car=len=>{const g=grp('train',V());g.userData.len=len;train.cars.push(g);return g;};
- const L=car(1.15);
- wadd(L,new T.BoxGeometry(.42,.06,1.1),blk,[0,.15,0]);
- wadd(L,new T.CylinderGeometry(.16,.16,.66,16),green,[0,.34,.13],[Math.PI/2,0,0]); // boiler
- wadd(L,new T.CylinderGeometry(.168,.168,.14,16),blk,[0,.34,.5],[Math.PI/2,0,0]); // smokebox
- wadd(L,new T.CylinderGeometry(.045,.035,.2,12),blk,[0,.58,.48]); // chimney
- wadd(L,new T.SphereGeometry(.065,12,8),brass,[0,.5,.2]);
- wadd(L,new T.BoxGeometry(.42,.4,.34),green,[0,.38,-.38]);wadd(L,new T.BoxGeometry(.48,.04,.42),blk,[0,.6,-.38]); // cab and its roof
- const fire=lamp(wm(0x2a2a2a),0,0xff8a3a,1.4),head=lamp(std(0xfff2c8,{roughness:.3}),0,0xfff0c0,3);
- wadd(L,new T.BoxGeometry(.43,.12,.14),fire,[0,.47,-.3]); // cab windows: the fire glows at night
- wadd(L,new T.BoxGeometry(.44,.08,.04),red,[0,.17,.57]);
- add(L,new T.SphereGeometry(.035,10,8),head,[0,.3,.59]); // head lamp
- [-1,1].forEach(x=>wadd(L,new T.CylinderGeometry(.05,.05,.18,10),blk,[x*.17,.2,.38],[Math.PI/2,0,0]));
- [.22,-.02,-.26].forEach(z=>[-1,1].forEach(x=>wadd(L,new T.CylinderGeometry(.1,.1,.035,16),red,[x*.21,.1,z],[0,0,Math.PI/2])));
- [-1,1].forEach(x=>train.rods.push(wadd(L,new T.BoxGeometry(.015,.02,.5),steel,[x*.235,.1,-.02]))); // side rods: they circle as the wheels turn
- const Tn=car(.55);wadd(Tn,new T.BoxGeometry(.42,.3,.5),green,[0,.3,0]);wadd(Tn,new T.BoxGeometry(.36,.06,.42),blk,[0,.46,0]);
- [.14,-.14].forEach(z=>[-1,1].forEach(x=>wadd(Tn,new T.CylinderGeometry(.07,.07,.03,12),blk,[x*.2,.07,z],[0,0,Math.PI/2])));
- const win=lamp(wm(0xe9dcc0),0,0xffc070,1.2); // a band of windows on both sides, lit at night
- for(let i=0;i<2;i++){const c=car(.85);wadd(c,new T.BoxGeometry(.44,.34,.8),maroon,[0,.37,0]);wadd(c,new T.BoxGeometry(.446,.1,.62),win,[0,.43,0]);
-  wadd(c,new T.BoxGeometry(.48,.05,.84),roof,[0,.565,0]);wadd(c,new T.BoxGeometry(.3,.04,.7),roof,[0,.6,0]);[.27,-.27].forEach(z=>wadd(c,new T.BoxGeometry(.36,.1,.22),blk,[0,.12,z]));}
+ const box=(g,m,w,h,d,p,r)=>wadd(g,new T.BoxGeometry(w,h,d),m,p,r);
+ const zcyl=(g,m,r1,r2,len,p,seg=32)=>wadd(g,new T.CylinderGeometry(r1,r2,len,seg),m,p,[Math.PI/2,0,0]); // a cylinder along z
+ const lathe=(pts,seg=32)=>new T.LatheGeometry(pts.map(([r,y])=>V2(r,y)),seg);
+ const ext=(s,d,cs=8)=>new T.ExtrudeGeometry(s,{depth:d,bevelEnabled:false,curveSegments:cs});
+ // a flat part cut from a shape drawn in side view (z along, y up), d thick, with its outer face at x=sg*X
+ const sideP=(g,m,s,sg,X,d,cs)=>wadd(g,ext(s,d,cs),m,[sg>0?X:-X+d,0,0],[0,-Math.PI/2,0]);
+ // a part cut from a shape drawn in front view (x across, y up), from z to z+d
+ const endP=(g,m,s,z,d,y=0)=>wadd(g,ext(s,d),m,[0,y,z]);
+ const rr=(p,x,y,w,h,r)=>{p.moveTo(x+r,y);p.lineTo(x+w-r,y);p.quadraticCurveTo(x+w,y,x+w,y+r);p.lineTo(x+w,y+h-r);p.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  p.lineTo(x+r,y+h);p.quadraticCurveTo(x,y+h,x,y+h-r);p.lineTo(x,y+r);p.quadraticCurveTo(x,y,x+r,y);return p;};
+ const rect=(x,y,w,h)=>{const s=new T.Shape();s.moveTo(x,y);s.lineTo(x+w,y);s.lineTo(x+w,y+h);s.lineTo(x,y+h);s.lineTo(x,y);return s;};
+ // a curved roof in front view: w wide, rising h from its edges (at y=0) to its middle, th thick
+ const roofS=(w,h,th)=>{const R=(w*w/4+h*h)/(2*h),a=Math.asin(w/2/R),s=new T.Shape();
+  s.absarc(0,h-R,R+th,Math.PI/2+a,Math.PI/2-a,true);s.absarc(0,h-R,R,Math.PI/2-a,Math.PI/2+a,false);return s;};
+ // a wall in front view: w wide from y0 to y1, its top curved like the roof above it
+ const endS=(w,y0,y1,h)=>{const R=(w*w/4+h*h)/(2*h),a=Math.asin(w/2/R),s=new T.Shape();
+  s.moveTo(-w/2,y0);s.lineTo(w/2,y0);s.lineTo(w/2,y1);s.absarc(0,y1+h-R,R,Math.PI/2-a,Math.PI/2+a,false);s.lineTo(-w/2,y0);return s;};
+ // a lining frame on both sides at x=±X, round z0..z1, y0..y1
+ const lining=(g,X,z0,z1,y0,y1)=>[1,-1].forEach(s=>{const x=s*(X+.001);
+  box(g,line,.003,.005,z1-z0,[x,y0,(z0+z1)/2]);box(g,line,.003,.005,z1-z0,[x,y1,(z0+z1)/2]);
+  box(g,line,.003,y1-y0,.005,[x,(y0+y1)/2,z0]);box(g,line,.003,y1-y0,.005,[x,(y0+y1)/2,z1]);});
+ // buffers on a beam at z, facing dz (+1: forward)
+ const buffers=(g,z,dz,y,beam)=>{box(g,beam,.46,.065,.022,[0,y,z]);
+  [-1,1].forEach(x=>{zcyl(g,blk,.018,.022,.035,[x*.15,y,z+dz*.024],16);zcyl(g,steel,.031,.031,.01,[x*.15,y,z+dz*.042],20);});
+  box(g,blk,.03,.022,.04,[0,y-.005,z+dz*.03]);}; // the coupling hook
+ const tint=(g,c)=>{g=g.index?g.toNonIndexed():g;const k=new T.Color(c),a=new Float32Array(g.attributes.position.count*3);
+  for(let i=0;i<a.length;i+=3)a.set([k.r,k.g,k.b],i);g.setAttribute('color',new T.BufferAttribute(a,3));return g;};
+ // A wheel with its axle along x: a steel tyre, then spokes (n of them; none: a plain disc, as on the coaches) and a hub
+ // in the body colour. rc, on a driving wheel: how far its crank pin is from the axle; the pin is at the top (+y) before
+ // the wheel turns, with a counterweight opposite. sg: segments round the wheel.
+ function wheelGeo(r,w,n,col,rc,sg=32){
+  const tyre=0x8f9499,ps=[],put=(g,c,m)=>ps.push([tint(g,c),m||I]);
+  put(new T.CylinderGeometry(r,r,w,sg,1,true),tyre);put(new T.CylinderGeometry(r*.82,r*.82,w,sg,1,true),tyre);
+  [1,-1].forEach(s=>put(new T.RingGeometry(r*.82,r,sg).rotateX(-s*Math.PI/2),tyre,M(0,s*w/2,0)));
+  put(new T.CylinderGeometry(r*.2,r*.2,w*1.1,Math.min(16,sg)),col);
+  if(n)for(let k=0;k<n;k++)put(new T.BoxGeometry(r*.075,w*.5,r*.64),col,new T.Matrix4().makeRotationY(k/n*2*Math.PI).multiply(M(0,0,r*.5)));
+  else put(new T.CylinderGeometry(r*.82,r*.82,w*.35,sg),col);
+  if(rc){const cw=new T.Shape();cw.absarc(0,0,r*.8,-.75,.75,false);cw.absarc(0,0,r*.36,.75,-.75,true); // the counterweight, opposite the crank
+   put(ext(cw,w*.5).rotateX(Math.PI/2),col,M(0,w*.25,0));
+   put(new T.CylinderGeometry(.011,.011,w+.07,10),tyre,M(-rc,0,0));put(new T.CylinderGeometry(.02,.02,w*.9,14),col,M(-rc,0,0));}
+  return joinGeo(ps).rotateZ(-Math.PI/2); // the wheel's axis from y to x; its -x side, where the pin is, to the top
+ }
+ // a set of wheels on one car, drawn in one call; at: [x, y, z, phase] per wheel
+ const wheels=(g,geo,r,at)=>{const im=new T.InstancedMesh(geo,wheelM,at.length);im.castShadow=im.receiveShadow=true;im.frustumCulled=false;g.add(im);train.wheels.push({im,r,at});};
+
+ /* the engine: an 0-6-0 with outside cylinders, 1.15 m long */
+ const L=car(1.15),Y=.355; // Y: the boiler's axis
+ [-1,1].forEach(x=>box(L,blk,.02,.13,1.04,[x*.12,.125,.01])); // the frames, inside the wheels
+ box(L,blk,.46,.012,1.1,[0,.19,0]); // the running plate
+ [-1,1].forEach(x=>box(L,line,.003,.004,1.1,[x*.2315,.184,0]));
+ buffers(L,.567,1,.155,red);
+ box(L,blk,.22,.16,.16,[0,.27,.46]); // the saddle under the smokebox
+ zcyl(L,green,.15,.15,.72,[0,Y,.03]); // the boiler, into the cab
+ zcyl(L,blk,.158,.158,.165,[0,Y,.4725]); // the smokebox
+ wadd(L,lathe([[.136,0],[.11,.005],[.06,.011],[0,.013]]),blk,[0,Y,.555],[Math.PI/2,0,0]); // its door
+ add(L,new T.TorusGeometry(.137,.006,8,40),steel,[0,Y,.556]);zcyl(L,steel,.012,.012,.03,[0,Y,.575],12);box(L,steel,.06,.008,.008,[0,Y,.585]);
+ [-.25,-.03,.19,.385].forEach(z=>zcyl(L,brass,.1515,.1515,.009,[0,Y,z])); // boiler bands
+ [-1,1].forEach(x=>zcyl(L,steel,.005,.005,.8,[x*.163,.43,.11],8)); // handrails
+ wadd(L,lathe([[.078,0],[.06,.012],[.05,.035],[.046,.08],[.047,.15],[0,.15]]),blk,[0,.487,.47]); // the chimney
+ wadd(L,lathe([[.047,0],[.058,.012],[.063,.03],[.056,.046],[.042,.046],[.038,.036],[0,.036]]),copper,[0,.637,.47]); // its copper cap
+ wadd(L,lathe([[.08,0],[.072,.025],[.058,.055],[.035,.075],[0,.08]]),green,[0,.478,.17]); // the dome
+ wadd(L,lathe([[.034,0],[.04,.006],[.034,.012],[0,.014]],24),brass,[0,.553,.17]);
+ wadd(L,lathe([[.058,0],[.042,.016],[.031,.042],[.034,.06],[.044,.076],[.04,.083],[0,.083]]),brass,[0,.49,-.14]); // the safety valve cover
+ wadd(L,lathe([[.012,0],[.012,.05],[.02,.058],[.02,.075],[.006,.09],[0,.09]],16),brass,[0,.5,-.29]); // the whistle
+ // the cylinders, with their front covers and the slide bars the crosshead runs in
+ [-1,1].forEach(s=>{zcyl(L,green,.045,.045,.13,[s*.228,.13,.47]);zcyl(L,steel,.047,.047,.008,[s*.228,.13,.537]);zcyl(L,steel,.047,.047,.008,[s*.228,.13,.403]);
+  [-1,1].forEach(v=>box(L,steel,.008,.006,.15,[s*.228,.13+v*.021,.33]));});
+ // splashers over the driving wheels, with a brass name plate on the middle one
+ const SPL=[.23,-.01,-.25];
+ SPL.forEach(z=>{const c=Math.sqrt(.11*.11-.09*.09),b=Math.atan2(.09,c),s=new T.Shape();s.moveTo(z-c,.19);s.absarc(z,.1,.11,Math.PI-b,b,true);s.lineTo(z-c,.19);
+  [-1,1].forEach(sg=>sideP(L,green,s,sg,.205,.045));});
+ [-1,1].forEach(s=>{box(L,brass,.003,.03,.11,[s*.2065,.2,-.01]);box(L,red,.003,.02,.095,[s*.208,.2,-.01]);});
+ // the cab: sides cut out at the back, a front plate with round windows, a curved roof; inside, the fire lights it at night
+ {const cs=new T.Shape();cs.moveTo(-.575,.196);cs.lineTo(-.33,.196);cs.lineTo(-.33,.62);cs.lineTo(-.575,.62);cs.lineTo(-.575,.56);cs.lineTo(-.485,.56);
+  cs.quadraticCurveTo(-.455,.56,-.455,.53);cs.lineTo(-.455,.34);cs.lineTo(-.575,.34);cs.lineTo(-.575,.196);
+  cs.holes.push(rr(new T.Path(),-.43,.45,.07,.09,.018));
+  [-1,1].forEach(sg=>sideP(L,green,cs,sg,.232,.012));
+  const fs=endS(.464,.196,.62,.04);[-1,1].forEach(x=>fs.holes.push(new T.Path().absarc(x*.12,.545,.04,0,Math.PI*2,true)));endP(L,green,fs,-.342,.012);
+  [-1,1].forEach(x=>add(L,new T.TorusGeometry(.04,.005,6,24),brass,[x*.12,.545,-.329]));
+  endP(L,blk,roofS(.5,.04,.012),-.6,.3,.62);
+  lining(L,.232,-.56,-.345,.215,.325);
+  // the inside of the cab, seen through its openings: the fire low down lights it, so its glow fades upwards
+  {const cv=document.createElement('canvas');cv.width=1;cv.height=32;const x=cv.getContext('2d'),gr=x.createLinearGradient(0,32,0,0);
+   gr.addColorStop(0,'#fff');gr.addColorStop(.45,'#5a5a5a');gr.addColorStop(1,'#141414');x.fillStyle=gr;x.fillRect(0,0,1,32);
+   fire.emissiveMap=new T.CanvasTexture(cv);
+   const g=new T.BoxGeometry(.43,.42,.235),uv=g.attributes.uv;for(let i=8;i<16;i++)uv.setY(i,i<12?1:0); // the roof dark, the floor bright
+   add(L,g,fire,[0,.41,-.455]);}
+  add(L,new T.CircleGeometry(.03,20),hole,[0,.33,-.344],[0,Math.PI,0]);} // the fire hole, on the back of the boiler
+ // three head lamps in a triangle
+ const LMP=[[-.12,.225,.548],[.12,.225,.548],[0,.548,.545]];
+ LMP.forEach(([x,y,z])=>{box(L,blk,.036,.042,.028,[x,y,z]);box(L,blk,.04,.006,.032,[x,y+.024,z]);});
+ add(L,joinGeo(LMP.map(([x,y,z])=>[new T.CylinderGeometry(.014,.014,.006,16).rotateX(Math.PI/2),M(x,y,z+.015)])),head);
+ mergeStatic(L);
+ wheels(L,wheelGeo(.1,.03,12,0x1f5c3b,.035),.1,[1,-1].flatMap(s=>SPL.map(z=>[s*.18,.1,z,s>0?0:Math.PI/2])));
+ // The motion on each side, the cranks of the two sides a quarter turn apart: the coupling rod rides on the three pins;
+ // the connecting rod joins the middle pin to the crosshead, which slides in the bars and pushes the piston rod.
+ {const RC=.035,LC=.34,YX=.13,ZM=-.01,boss=(z,r)=>[new T.CylinderGeometry(r,r,.014,14).rotateZ(Math.PI/2),M(0,0,z)];
+  const crG=joinGeo([[new T.BoxGeometry(.012,.022,.5),I],boss(.24,.019),boss(0,.019),boss(-.24,.019)]),
+   coG=joinGeo([[new T.BoxGeometry(.01,.02,LC),I],boss(LC/2,.02),boss(-LC/2,.018)]),
+   xhG=joinGeo([[new T.BoxGeometry(.02,.032,.04),I],[new T.CylinderGeometry(.006,.006,.14,8).rotateX(Math.PI/2),M(0,0,.07)]]);
+  [1,-1].forEach(s=>{const ph=s>0?0:Math.PI/2,cp=wadd(L,crG,steel),co=wadd(L,coG,steel),xh=wadd(L,xhG,steel);
+   train.rods.push(a=>{const th=a+ph,py=.1+RC*Math.cos(th),pz=ZM+RC*Math.sin(th),zx=pz+Math.sqrt(LC*LC-(YX-py)**2);
+    cp.position.set(s*.212,py,pz);co.position.set(s*.228,(py+YX)/2,(pz+zx)/2);co.rotation.x=-Math.atan2(YX-py,zx-pz);xh.position.set(s*.228,YX,zx);});});}
+
+ /* the tender: water tank, coal on top, six wheels in outside frames */
+ const Tn=car(.55);
+ box(Tn,blk,.44,.03,.54,[0,.155,0]);
+ [-1,1].forEach(x=>{box(Tn,blk,.015,.07,.5,[x*.19,.1,0]);[-.16,0,.16].forEach(z=>{box(Tn,blk,.022,.04,.045,[x*.2,.065,z]);box(Tn,steel,.012,.012,.09,[x*.205,.115,z]);});});
+ {const ts=new T.Shape();ts.moveTo(-.22,0);ts.lineTo(.22,0);ts.lineTo(.22,.19);ts.quadraticCurveTo(.22,.21,.2,.21);ts.lineTo(-.2,.21);ts.quadraticCurveTo(-.22,.21,-.22,.19);ts.lineTo(-.22,0);
+  endP(Tn,green,ts,-.26,.5,.17);}
+ [-1,1].forEach(s=>box(Tn,green,.01,.05,.44,[s*.225,.4,-.02],[0,0,s*-.35])); // flared rails round the coal
+ box(Tn,green,.43,.05,.01,[0,.4,-.25],[-.35,0,0]);
+ lining(Tn,.22,-.235,.215,.2,.355);
+ buffers(Tn,-.28,-1,.15,red);
+ [[0,.39,.06,.2,.07,.2,3],[.03,.4,-.1,.16,.06,.13,7]].forEach(([x,y,z,a,b,c,sd])=>add(Tn,clumpGeo(1,sd,1,.3),coal,[x,y,z],null,[a,b,c]).castShadow=true); // the coal
+ mergeStatic(Tn);
+ wheels(Tn,wheelGeo(.065,.025,10,0x1f5c3b,0,20),.065,[1,-1].flatMap(s=>[-.16,0,.16].map(z=>[s*.165,.065,z,0])));
+
+ /* two coaches in crimson and cream: windows set into the sides, doors at the ends, a curved roof, bogies */
+ const CL=1,WIN=[-.255,-.085,.085,.255],DOOR=[-.43,.43],coachWheel=wheelGeo(.055,.022,0,0x222326,0,16);
+ for(let i=0;i<2;i++){const c=car(CL);
+  box(c,blk,.42,.02,.98,[0,.215,0]);[-1,1].forEach(x=>box(c,blk,.02,.05,.94,[x*.205,.2,0]));
+  box(c,blk,.14,.05,.18,[0,.165,0]);wadd(c,new T.CylinderGeometry(.03,.03,.12,14),blk,[0,.17,.15],[0,0,Math.PI/2]);
+  const lo=rect(-.49,.225,.98,.165),up=rect(-.49,.39,.98,.16);
+  WIN.forEach(z=>up.holes.push(rr(new T.Path(),z-.065,.41,.13,.115,.015)));DOOR.forEach(z=>up.holes.push(rr(new T.Path(),z-.025,.405,.05,.12,.012)));
+  [-1,1].forEach(s=>{sideP(c,crimson,lo,s,.225,.02);sideP(c,cream,up,s,.225,.02,3);}); // small corners need few segments
+  // lined panels under the windows and on the doors; a bar across each window, under its top light
+  WIN.forEach(z=>{lining(c,.225,z-.07,z+.07,.25,.365);[-1,1].forEach(s=>box(c,cream,.012,.008,.14,[s*.217,.495,z]));});
+  DOOR.forEach(z=>lining(c,.225,z-.02,z+.02,.25,.365));
+  [-1,1].forEach(s=>{box(c,line,.003,.005,.98,[s*.2265,.39,0]);
+   DOOR.forEach(z=>{[-.05,.05].forEach(dz=>box(c,blk,.003,.32,.004,[s*.2265,.388,z+dz]));box(c,brass,.012,.008,.008,[s*.23,.37,z+Math.sign(z)*.035]);});});
+  [-1,1].forEach(e=>endP(c,crimson,endS(.45,.225,.55,.05),e>0?.485:-.5,.015));
+  endP(c,roofM,roofS(.47,.05,.012),-.51,1.02,.55);
+  [-1,1].forEach(x=>box(c,blk,.006,.006,1,[x*.2,.566,0]));
+  [-.3,0,.3].forEach(z=>add(c,new T.SphereGeometry(.02,12,8),roofM,[0,.61,z],null,[1,.55,1.8]));
+  [-1,1].forEach(e=>{box(c,blk,.2,.33,.035,[0,.39,e*.515]);buffers(c,e*.5,e,.2,blk);});
+  [-.33,.33].forEach(zb=>{box(c,blk,.4,.03,.05,[0,.115,zb]);[-1,1].forEach(x=>{box(c,blk,.012,.045,.26,[x*.2,.075,zb]);[-.09,.09].forEach(dz=>box(c,blk,.025,.035,.03,[x*.2,.055,zb+dz]));});});
+  // the window glass, set back into the side, drawn in one call: dark by day, lit from inside at night
+  add(c,joinGeo([-1,1].flatMap(s=>[...WIN.map(z=>[z,.14,.125]),...DOOR.map(z=>[z,.06,.13])].map(([z,w,h])=>[new T.PlaneGeometry(w,h).rotateY(s*Math.PI/2),M(s*.21,.4675,z)]))),glass);
+  if(i===1){box(c,blk,.036,.042,.028,[.14,.3,-.514]);add(c,new T.CylinderGeometry(.014,.014,.006,16),tail,[.14,.3,-.529],[Math.PI/2,0,0]);} // the tail lamp, beside the gangway
+  mergeStatic(c);
+  wheels(c,coachWheel,.055,[1,-1].flatMap(s=>[-.42,-.24,.24,.42].map(z=>[s*.17,.055,z,0])));}
+
  for(let i=0;i<8;i++)train.puffs.push(add(world,new T.IcosahedronGeometry(1,1),new T.MeshStandardMaterial({color:0xf4f4f4,roughness:1,transparent:true,opacity:.6,depthWrite:false,flatShading:true})));
  train.puffs.forEach(m=>{m.userData.air=true;});
- // In a long exposure the lamps draw trails (TRAILS): the head lamp, the fire in the cab windows and the coach windows,
- // as points on the cars. n: the way a point faces, in its car's frame. A point is hidden when it faces away from the
- // camera by more than f0, so only the near side of a coach shows. Each point is as bright as its lamp in the scene; a
- // band of windows is a row of points 3 cm apart, each with the share k of the light where their discs overlap.
- const pts=[],pt=(car,p,n,r,m,f0=-.15,k=1)=>{const o=new T.Object3D();o.position.set(p[0],p[1],p[2]);car.add(o);pts.push({o,n:V(...n),r,l:LAMPS.find(l=>l.m===m),f0,k});};
- pt(L,[0,.3,.6],[0,0,1],.035,head,-.45); // seen from the side too, but not from behind
- [-1,1].forEach(x=>{pt(L,[x*.216,.47,-.3],[x,0,0],.06,fire);for(const c of train.cars.slice(2))for(let i=0;i<19;i++)pt(c,[x*.224,.43,-.27+i*.03],[x,0,0],.05,win,-.15,.03/.1);});
+ // In a long exposure the lamps draw trails (TRAILS): the head lamps, the fire seen through the cab openings, the coach
+ // windows and the tail lamp, as points on the cars. n: the way a point faces, in its car's frame. A point is hidden when
+ // it faces away from the camera by more than f0, so only the near side of a coach shows. Each point is as bright as its
+ // lamp in the scene, times k. The lamps on the ends get the train's width as slack (see TRAILS).
+ const pts=[],pt=(car,p,n,r,m,f0=-.15,k=1,s=0)=>{const o=new T.Object3D();o.position.set(p[0],p[1],p[2]);car.add(o);pts.push({o,n:V(...n),r,l:LAMPS.find(l=>l.m===m),f0,k,s});};
+ LMP.forEach(([x,y,z])=>pt(L,[x,y,z+.02],[0,0,1],.014,head,-.45,1,.45)); // seen from the side too, but not from behind
+ [-1,1].forEach(x=>{pt(L,[x*.232,.45,-.515],[x,0,0],.05,fire,-.15,6.5); // the fire itself, far brighter than the cab it lights
+  for(const c of train.cars.slice(2)){WIN.forEach(z=>pt(c,[x*.226,.4675,z],[x,0,0],.055,glass));DOOR.forEach(z=>pt(c,[x*.226,.4675,z],[x,0,0],.03,glass));}});
+ pt(train.cars[3],[.14,.3,-.533],[0,0,-1],.014,tail,-.45,1,.45);
  const p=V(),n=V(),d=V(),c=new T.Color();
  TRAILS.push({on:()=>LIT.lamp>.01,
   at(t,add,eye){trainAnim(t);
    for(const q of pts){q.o.getWorldPosition(p);n.copy(q.n).transformDirection(q.o.parent.matrixWorld);
     const f=q.k*sm((n.dot(d.copy(eye).sub(p).normalize())-q.f0)/.4),b=q.l.k*LIT.lamp*LIT.lampD,k=q.l.night;
-    add(p,q.r,c.setRGB((k.r*b)**2.2*f,(k.g*b)**2.2*f,(k.b*b)**2.2*f));}}, // the lens shader takes the scene's colours to the power 2.2
-  show(v){if(!v)for(const m of[head,fire,win])m.emissive.setRGB(0,0,0);}});} // applyLight lights them again before the next render
+    add(p,q.r,c.setRGB((k.r*b)**2.2*f,(k.g*b)**2.2*f,(k.b*b)**2.2*f),q.s);}}, // the lens shader takes the scene's colours to the power 2.2
+  show(v){if(!v)for(const m of[head,fire,hole,glass,tail])m.emissive.setRGB(0,0,0);}});} // applyLight lights them again before the next render
 // compass angle of a point s metres along the train from the engine's centre (negative: behind it) at time t
 const trainDeg=(t,s)=>((t/TRAIN_T*360+s/TR*180/Math.PI+200)%360+360)%360;
 function onTrack(g,deg){const a=deg*Math.PI/180;g.position.set(-Math.sin(a)*TR,.14,-Math.cos(a)*TR);g.rotation.y=Math.atan2(-Math.cos(a),Math.sin(a));}
-const _ch=V();
+const _ch=V(),_wm=new T.Matrix4();
 function trainAnim(t){
  let s=0,prev=0;train.cars.forEach((g,i)=>{const len=g.userData.len;if(i)s-=prev/2+.1+len/2;prev=len;onTrack(g,trainDeg(t,s));});
- const ph=t/TRAIN_T*2*Math.PI*TR/.1; // wheel angle: distance travelled over the wheel radius
- train.rods.forEach(r=>{r.position.y=.1+.035*Math.sin(ph);r.position.z=-.02+.035*Math.cos(ph);});
+ const d=t/TRAIN_T*2*Math.PI*TR; // the distance travelled: each wheel turns by it over its radius
+ for(const w of train.wheels){w.at.forEach(([x,y,z,ph],i)=>w.im.setMatrixAt(i,_wm.makeRotationX(d/w.r+ph).setPosition(x,y,z)));w.im.instanceMatrix.needsUpdate=true;}
+ train.rods.forEach(f=>f(d/.1));
  SUBJ.train.p.copy(train.cars[0].position).setY(.45);
  // each puff of steam leaves the chimney at its own time and stays where it was let out, rising and spreading
  train.puffs.forEach((m,i)=>{const age=(((t/2.2+i/8)%1)+1)%1*2.2,a=trainDeg(t-age,0)*Math.PI/180;
-  _ch.set(-Math.sin(a)*TR-Math.cos(a)*.48,.82+age*.45,-Math.cos(a)*TR+Math.sin(a)*.48);
+  _ch.set(-Math.sin(a)*TR-Math.cos(a)*.47,.83+age*.45,-Math.cos(a)*TR+Math.sin(a)*.47);
   m.position.copy(_ch);m.position.x+=age*.12;m.scale.setScalar(.06+age*.12);m.material.opacity=.55*(1-age/2.2);});
 }
 
@@ -2860,20 +3000,21 @@ function subjectName(){
 // largest, with the light spread over it. Where the scene is nearer (the depth of the sub-frame), the disc is hidden.
 // A light out of focus is hidden by the share of its footprint that is hidden, all over its disc: what stands in front
 // of it is about as blurred, so it dims the disc softly instead of cutting a sharp piece out of it. vK: how sharp the
-// disc is, from 0 (blurred far past the light's size) to 1 (in focus, where each pixel is tested on its own).
+// disc is, from 0 (blurred far past the light's size) to 1 (in focus, where each pixel is tested on its own). slk: how
+// far behind the scene the light may be and still show (see TRAILS in 4-world.js).
 let capG=null,trailN=0;
 const TRAIL_N=1<<16,trailScene=new T.Scene(),trailPts=(()=>{const g=new T.BufferGeometry();
- [['position',3],['col',3],['rad',1]].forEach(([k,n])=>g.setAttribute(k,new T.BufferAttribute(new Float32Array(TRAIL_N*n),n).setUsage(T.DynamicDrawUsage)));
+ [['position',3],['col',3],['rad',1],['slk',1]].forEach(([k,n])=>g.setAttribute(k,new T.BufferAttribute(new Float32Array(TRAIL_N*n),n).setUsage(T.DynamicDrawUsage)));
  const seen=`uniform sampler2D tD;uniform vec2 uRes;uniform float uN;uniform float uF;
 float seen(vec2 uv,float z){float d=texture2D(tD,uv).x*2.-1.;return 2.*uN*uF/(uF+uN-d*(uF-uN))<z*.97-.02?0.:1.;}\n`; // 0 where the scene is in front at uv
  const m=new T.ShaderMaterial({uniforms:{tD:{value:null},uRes:{value:V2(1,1)},uN:{value:.05},uF:{value:400},uFp:{value:1},uFocus:{value:5},uCoc:{value:0},uMax:{value:12}},
   transparent:true,depthTest:false,depthWrite:false,blending:T.AdditiveBlending,
   // r0: the light's own radius in pixels (uFp: pixels per unit at 1 m); the lens blur is worked out as in the lens shader
-  vertexShader:seen+`attribute vec3 col;attribute float rad;uniform float uFp;uniform float uFocus;uniform float uCoc;uniform float uMax;varying vec3 vC;varying float vR;varying float vZ;varying float vK;varying float vF;
+  vertexShader:seen+`attribute vec3 col;attribute float rad;attribute float slk;uniform float uFp;uniform float uFocus;uniform float uCoc;uniform float uMax;varying vec3 vC;varying float vR;varying float vZ;varying float vK;varying float vF;
 void main(){vec4 mv=modelViewMatrix*vec4(position,1.);float z=-mv.z,r0=rad/z*uFp,R=max(max(r0,min(uCoc*abs(z-uFocus)/z,uMax)),1.2);
- vC=col*r0*r0/(R*R);vR=R;vZ=z;vK=min(1.,r0/R);gl_Position=projectionMatrix*mv;
+ vC=col*r0*r0/(R*R);vR=R;vZ=z-slk;vK=min(1.,r0/R);gl_Position=projectionMatrix*mv;
  vec2 p=gl_Position.xy/gl_Position.w*.5+.5,e=.7*max(r0,.5)/uRes;
- vF=(seen(p,z)+seen(p+vec2(e.x,0.),z)+seen(p-vec2(e.x,0.),z)+seen(p+vec2(0.,e.y),z)+seen(p-vec2(0.,e.y),z))*.2;gl_PointSize=2.*R+2.;}`,
+ vF=(seen(p,vZ)+seen(p+vec2(e.x,0.),vZ)+seen(p-vec2(e.x,0.),vZ)+seen(p+vec2(0.,e.y),vZ)+seen(p-vec2(0.,e.y),vZ))*.2;gl_PointSize=2.*R+2.;}`,
   fragmentShader:seen+`varying vec3 vC;varying float vR;varying float vZ;varying float vK;varying float vF;
 void main(){float k=clamp(vR+.5-length(gl_PointCoord-.5)*(2.*vR+2.),0.,1.)*mix(vF,seen(gl_FragCoord.xy/uRes,vZ),vK);
  if(k<=0.)discard;gl_FragColor=vec4(vC*k,1.);}`});
@@ -2887,27 +3028,28 @@ function trailRun(t0,t1,t,y0,y1,pose){
  const cam=dslrCam,src=TRAILS.filter(s=>s.on());cam.updateWorldMatrix(true,false);_tm.copy(cam.matrixWorld);
  _tm.decompose(trailCam.position,trailCam.quaternion,trailCam.scale);trailCam.projectionMatrix.copy(cam.projectionMatrix);trailCam.projectionMatrixInverse.copy(cam.projectionMatrixInverse);
  const W=capG.width,H=capG.height,pr=cam.projectionMatrix,fp=H/2/Math.tan(cam.fov*Math.PI/360),M=Math.max(4,Math.ceil((t1-t0)/.025)),dt=(t1-t0)/M,w0=dt/t;
- const g=trailPts.geometry.attributes,P=g.position.array,C=g.col.array,R=g.rad.array;
- // per point: x y z as the sub-frame's camera sees it, radius, r g b, then x y on screen and the distance in front of the camera
- const put=b=>(p,r,c)=>{_tw.copy(p).applyMatrix4(_ti);const z=-_tw.z;_tv.copy(_tw).applyMatrix4(_tm);_tw.applyMatrix4(pr);b.push(_tv.x,_tv.y,_tv.z,r,c.r,c.g,c.b,(_tw.x+1)*W/2,(_tw.y+1)*H/2,z);};
+ const g=trailPts.geometry.attributes,P=g.position.array,C=g.col.array,R=g.rad.array,K=g.slk.array;
+ // per point: x y z as the sub-frame's camera sees it, radius, r g b, then x y on screen, the distance in front of the camera
+ // and the slack
+ const put=b=>(p,r,c,k=0)=>{_tw.copy(p).applyMatrix4(_ti);const z=-_tw.z;_tv.copy(_tw).applyMatrix4(_tm);_tw.applyMatrix4(pr);b.push(_tv.x,_tv.y,_tv.z,r,c.r,c.g,c.b,(_tw.x+1)*W/2,(_tw.y+1)*H/2,z,k);};
  for(let j=0;j<=M;j++){const tj=t0+j*dt;
   if(pose||!j){if(pose){pose(tj);cam.updateWorldMatrix(true,false);}_ti.copy(cam.matrixWorld).invert();cam.getWorldPosition(_te);}
   src.forEach((s,k)=>{const a=trailA[k]||(trailA[k]=[]),b=trailB[k]||(trailB[k]=[]);b.length=0;s.at(tj,put(b),_te);
-   if(j&&a.length===b.length)for(let i=0;i<b.length;i+=10){
+   if(j&&a.length===b.length)for(let i=0;i<b.length;i+=11){
     const za=a[i+9],zb=b[i+9];if(za<.1||zb<.1||a[i+4]+a[i+5]+a[i+6]+b[i+4]+b[i+5]+b[i+6]<=0)continue; // behind the camera, or dark
     const xa=a[i+7],ya=a[i+8],xb=b[i+7],yb=b[i+8];
     if(Math.max(xa,xb)<-60||Math.min(xa,xb)>W+60||Math.max(ya,yb)<y0-60||Math.min(ya,yb)>y1+60)continue; // outside these rows, with room for the lens blur
     const m=Math.min(256,Math.ceil(Math.hypot(xb-xa,yb-ya)/(.5*Math.max(1.2,Math.min(a[i+3]/za,b[i+3]/zb)*fp)))||1),w=w0/m;
     if(trailN+m>TRAIL_N)trailDraw(y0,y1);
     for(let q=0;q<m;q++){const u=(q+.5)/m,v=1-u,o=trailN++;
-     P[o*3]=a[i]*v+b[i]*u;P[o*3+1]=a[i+1]*v+b[i+1]*u;P[o*3+2]=a[i+2]*v+b[i+2]*u;R[o]=a[i+3]*v+b[i+3]*u;
+     P[o*3]=a[i]*v+b[i]*u;P[o*3+1]=a[i+1]*v+b[i+1]*u;P[o*3+2]=a[i+2]*v+b[i+2]*u;R[o]=a[i+3]*v+b[i+3]*u;K[o]=a[i+10];
      C[o*3]=(a[i+4]*v+b[i+4]*u)*w;C[o*3+1]=(a[i+5]*v+b[i+5]*u)*w;C[o*3+2]=(a[i+6]*v+b[i+6]*u)*w;}}
    trailA[k]=b;trailB[k]=a;});}
  trailDraw(y0,y1);
 }
 function trailDraw(y0,y1){
  if(!trailN)return;const g=trailPts.geometry,u=trailPts.material.uniforms,pu=postCap.uniforms,ac=renderer.autoClear;
- [['position',3],['col',3],['rad',1]].forEach(([k,n])=>{const a=g.attributes[k];a.updateRange.offset=0;a.updateRange.count=trailN*n;a.needsUpdate=true;});
+ [['position',3],['col',3],['rad',1],['slk',1]].forEach(([k,n])=>{const a=g.attributes[k];a.updateRange.offset=0;a.updateRange.count=trailN*n;a.needsUpdate=true;});
  g.setDrawRange(0,trailN);
  u.tD.value=capH.depthTexture;u.uRes.value.set(capG.width,capG.height);u.uN.value=dslrCam.near;u.uF.value=dslrCam.far;u.uFp.value=capG.height/2/Math.tan(dslrCam.fov*Math.PI/360);
  u.uFocus.value=pu.uFocus.value;u.uCoc.value=pu.uCoc.value;u.uMax.value=pu.uMax.value; // as setPost left them for this sub-frame
