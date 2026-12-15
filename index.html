@@ -1165,6 +1165,7 @@ const beacon=(()=>{const g=grp('lighthouse',polar(60,7.3));
  wadd(g,new T.CylinderGeometry(.45,.45,.035,16),iron,[0,4.09,0]);
  wadd(g,new T.ConeGeometry(.42,.42,16),wm(0xd8382c),[0,4.29,0]);
  wadd(g,new T.SphereGeometry(.065,10,8),iron,[0,4.53,0]);wadd(g,new T.CylinderGeometry(.006,.006,.22,4),iron,[0,4.68,0]); // vent ball and lightning rod
+ mergeStatic(g);
  // the lens turns with the beams: a gold drum with a bullseye panel facing each beam
  const b=new T.Group();b.position.y=3.86;g.add(b);
  const lens=lamp(std(0xd7a84a,{roughness:.25,metalness:.5}),0x2a1a00,0xffd98a,2.2);
@@ -1292,7 +1293,8 @@ const ducks=[],dfy={w:[]},pondG=grp('pond',pondC);
  add(d,new T.SphereGeometry(.008,10,8),dk,[0,.002,.016]);
  [-1,1].forEach(sx=>add(d,new T.SphereGeometry(.0065,10,8),std(0x8a2a1e,{roughness:.15}),[sx*.006,.004,.019]));
  [[1,.006,.05,.012],[-1,.006,.05,.012],[1,-.006,.046,.013],[-1,-.006,.046,.013]].forEach(([sx,z,len,wd])=>{const h=new T.Group();h.position.set(sx*.004,.004,z);h.userData.sx=sx;d.add(h);add(h,new T.PlaneGeometry(len,wd),wingM,[sx*len/2,0,0],[-Math.PI/2,0,sx*.12]);dfy.w.push(h);});
- d.traverse(o=>{o.castShadow=true;});}
+ d.traverse(o=>{o.castShadow=true;});
+ mergeStatic(g);}
 // hot-air balloon
 // Basket weave on a canvas: rows of cane (weavers) pass in front of and behind the upright stakes in turn.
 function wicker(){const W=128,H=96,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),rows=8,stakes=6,rh=H/rows,sw=W/stakes;
@@ -1326,7 +1328,9 @@ const balloon=(()=>{const g=grp('balloon',polar(240,7.4,5.2));g.userData.air=tru
   wadd(g,new T.SphereGeometry(1,6,4),wm(0x5c9e3a),[x-.12,h*.6,z],[0,0,.6],[.16,.05,.08]);
   const hd=new T.Group();hd.position.set(x,h,z);g.add(hd);hd.lookAt(0,1.62,0); // toward the camera at home
   wadd(hd,new T.CylinderGeometry(.17,.17,.07,20),wm(0x5a3418),[0,0,0],[Math.PI/2,0,0]);
-  for(let i=0;i<14;i++){const a=i/14*Math.PI*2;wadd(hd,new T.SphereGeometry(1,6,4),wm(0xffc21a),[Math.cos(a)*.27,Math.sin(a)*.27,-.01],[0,0,a-Math.PI/2],[.075,.17,.025]);}});}
+  for(let i=0;i<14;i++){const a=i/14*Math.PI*2;wadd(hd,new T.SphereGeometry(1,6,4),wm(0xffc21a),[Math.cos(a)*.27,Math.sin(a)*.27,-.01],[0,0,a-Math.PI/2],[.075,.17,.025]);}
+  mergeStatic(hd);});
+ mergeStatic(g);}
 // a tall tree near the far edge, with a toucan on a bare branch (subject for the telephoto lens)
 const tou={};let touTree=null;
 {const g=grp(null,polar(155,8.1));g.lookAt(0,0,0);touTree=g;g.userData.what='the toucan\'s tree'; // local +z faces the centre, so the branch (local x) is seen side-on
@@ -1367,7 +1371,7 @@ const tou={};let touTree=null;
   return w;});
  const tl=new T.Group();tl.position.set(0,.06,-.1);b.add(tl);tou.tl=tl;
  [-2,-1,0,1,2].forEach(i=>wadd(tl,new T.BoxGeometry(.016,.012,.17),blk,[i*.012,-Math.abs(i)*.002,-.085],[0,i*.05,0]));
- [b,hd,lb,tl,...tou.w].forEach(mergeStatic);}
+ [g,b,hd,lb,tl,...tou.w].forEach(mergeStatic);}
 // close to the centre: a mossy stump with a daisy, and a coneflower (subjects for the macro lens).
 // Tiny parts do not receive shadows: the shadow map is far too coarse for them.
 const lady={},bfly={};
@@ -1390,6 +1394,7 @@ let ladyLeaf=null,coneF=null;
  const hA=new T.Group();hA.position.set(0,.44,0);hA.rotation.x=.5;a.add(hA);
  add(hA,new T.SphereGeometry(.006,12,8),std(0xf2c12e,{roughness:.6}),[0,.001,0],null,[1,.55,1]);
  for(let i=0;i<14;i++){const an=i/14*Math.PI*2;add(hA,new T.SphereGeometry(1,8,4),std(0xfbfbf6,{roughness:.7}),[Math.cos(an)*.013,0,Math.sin(an)*.013],[0,-an,0],[.012,.0008,.0032]);}
+ mergeStatic(hA);
  add(a,new T.SphereGeometry(1,12,6),leafM,[0,.3,-.022],[-.25,0,0],[.009,.001,.022]);
  const lp=new T.Group();lp.position.set(0,.38,0);lp.rotation.x=.12;a.add(lp);ladyLeaf=lp; // the leaf droops a little toward its tip
  add(lp,new T.SphereGeometry(1,32,12),leafM,[0,0,.026],null,[.011,.0012,.026]);
@@ -1397,6 +1402,7 @@ let ladyLeaf=null,coneF=null;
  const lt=(x,z)=>.0012*Math.sqrt(Math.max(0,1-(x/.011)**2-((z-.026)/.026)**2))+.00005,vein=std(0x86c964,{roughness:.6}),on=(x,z)=>V(x,lt(x,z),z);
  for(let i=0;i<8;i++){const z0=.003+i*.006;rod(lp,on(0,z0),on(0,z0+.006),.00028,vein);}
  [.008,.016,.024,.032,.04].forEach(z=>[-1,1].forEach(sx=>{const x1=sx*.0075*Math.sqrt(Math.max(0,1-((z-.02)/.026)**2));rod(lp,on(0,z),on(x1*.5,z+.003),.00015,vein);rod(lp,on(x1*.5,z+.003),on(x1,z+.006),.00015,vein);}));
+ mergeStatic(lp);
  // seven-spot ladybird, 8 mm long, facing +z
  const lb=new T.Group();lb.userData.subject='ladybird';lp.add(lb);lady.g=lb;
  const shell=[.0035,.0035*.78,.0035*1.18];
@@ -1414,7 +1420,8 @@ let ladyLeaf=null,coneF=null;
  [[.35,.5],[.6,-2.3]].forEach(([y,r])=>{const l=new T.Group();l.position.set(0,y,0);l.rotation.y=r;c.add(l);add(l,new T.SphereGeometry(1,10,6),leafM,[0,.03,.06],[-.5,0,0],[.012,.0015,.065]).castShadow=true;});
  const hd=new T.Group();hd.position.set(0,1.03,0);c.add(hd);
  add(hd,new T.ConeGeometry(.012,.016,14),std(0xb8561c,{roughness:.8,flatShading:true}),[0,.008,0]);
- for(let i=0;i<13;i++){const pv=new T.Group();pv.rotation.y=-i/13*Math.PI*2;hd.add(pv);add(pv,new T.SphereGeometry(1,8,4),std(0xd65c9e,{roughness:.7}),[.024,-.008,0],[0,0,-.45],[.022,.0012,.0065]);}
+ for(let i=0;i<13;i++){const a=-i/13*Math.PI*2;add(hd,new T.SphereGeometry(1,8,4),std(0xd65c9e,{roughness:.7}),[.024*Math.cos(a),-.008,-.024*Math.sin(a)],[0,a,-.45],[.022,.0012,.0065]);}
+ mergeStatic(hd);
  // butterfly, 6 cm across, facing +z
  // it rests side-on to the camera, so the wing pattern shows; its loop is drawn in this turned frame
  const bfp=new T.Group();bfp.position.set(0,1.049,0);bfp.rotation.y=1.25;c.add(bfp);
@@ -1723,10 +1730,12 @@ const foam=[];
  fg.computeVertexNormals();falls.tex.repeat.set(1,2.3/falls.tile);
  add(hill,fg,std(0xd4d4d4,{map:falls.tex,roughness:.5,envMapIntensity:.6}),[0,1.2,0]).receiveShadow=true;
  add(hill,new T.CylinderGeometry(.68,.68,.04,32),flowWater(POOL,.68,1e3,.9,1e3),[0,.025,1.7]).receiveShadow=true; // gathers into the stream
- const fm=wm(0xffffff,{roughness:1});
- [[-.12,1.18,.09],[.1,1.22,.08],[0,1.3,.07],[-.22,1.34,.05],[.24,1.32,.05]].forEach(([x,z,r])=>foam.push(add(hill,new T.IcosahedronGeometry(r,0),fm,[x,.05,z],null,[1,.5,1])));
+ // the foam swells and shrinks, so it sits in a group of its own, which mergeStatic leaves as it is
+ const fm=wm(0xffffff,{roughness:1}),fo=new T.Group();hill.add(fo);
+ [[-.12,1.18,.09],[.1,1.22,.08],[0,1.3,.07],[-.22,1.34,.05],[.24,1.32,.05]].forEach(([x,z,r])=>foam.push(add(fo,new T.IcosahedronGeometry(r,0),fm,[x,.05,z],null,[1,.5,1])));
  hill.updateMatrixWorld(true);
- for(let i=0;i<12;i++){const b=i/12*Math.PI*2,x=Math.sin(b)*.74,z=1.7+Math.cos(b)*.74;if(z<1.25||nearStream(hill.localToWorld(V(x,0,z)),.45))continue;wadd(hill,new T.DodecahedronGeometry(.1+(i%3)*.03,0),rock,[x,.05,z]);}}
+ for(let i=0;i<12;i++){const b=i/12*Math.PI*2,x=Math.sin(b)*.74,z=1.7+Math.cos(b)*.74;if(z<1.25||nearStream(hill.localToWorld(V(x,0,z)),.45))continue;wadd(hill,new T.DodecahedronGeometry(.1+(i%3)*.03,0),rock,[x,.05,z]);}
+ mergeStatic(hill);}
 SUBJ.waterfall.p.copy(hill.localToWorld(V(0,1.2,.95)));
 // stones along the banks (one instanced mesh)
 {let s=31;const rnd=()=>(s=s*16807%2147483647)/2147483647,mats=[],M=new T.Matrix4(),q=new T.Quaternion();
@@ -1759,7 +1768,7 @@ const swing={};
  const sw=new T.Group();pv.add(sw);swing.g=sw;
  const rope=wm(0xcbb68c);[-1,1].forEach(x=>{rod(sw,V(x*.2,0,0),V(x*.2,-1.78,0),.012,rope).castShadow=true;});
  wadd(sw,new T.BoxGeometry(.5,.045,.17),wm(0x8a5a32),[0,-1.8,0]);
- g.updateMatrixWorld(true);SUBJ.oak.p.copy(g.localToWorld(V(0,3,0)));} // high enough on the trunk that 10 mm takes in the whole crown
+ mergeStatic(g);g.updateMatrixWorld(true);SUBJ.oak.p.copy(g.localToWorld(V(0,3,0)));} // high enough on the trunk that 10 mm takes in the whole crown
 
 // three thistles with a bumblebee (macro): heads about 1 m up, 1.2 m from the centre
 const bee={f:[]};
@@ -2264,7 +2273,7 @@ const owl={};
   // It turns inside a group that has the eye's shape, so it keeps that shape at every angle.
   const ls=new T.Group(),l=new T.Group();ls.scale.set(...ES);eg.add(ls);ls.add(l);add(l,new T.SphereGeometry(.0175,16,6,0,Math.PI*2,0,Math.PI/2),lid);return l;});
  add(hd,new T.ConeGeometry(.008,.024,6),wm(0xead6c8),[0,-.03,faceZ(0,-.03,.6)+.003],[Math.PI*.62,0,0]);
- g.updateMatrixWorld(true);SUBJ.owl.p.copy(g.localToWorld(V(0,2.33,.4)));}
+ mergeStatic(g);g.updateMatrixWorld(true);SUBJ.owl.p.copy(g.localToWorld(V(0,2.33,.4)));}
 // By day it rests inside the hole, breathing, and blinks now and then. At night it sits at the edge of the hole: it
 // turns its head in quick moves, cocks it, bobs it to judge distance, blinks and winks, and now and then fluffs up its
 // feathers or stretches a wing.
