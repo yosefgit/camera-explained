@@ -319,8 +319,8 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
  background:#5a2620 linear-gradient(150deg,rgb(255 255 255/.08),rgb(0 0 0/.14));
  box-shadow:0 24px 50px -14px rgb(0 0 0/.5),0 3px 8px rgb(0 0 0/.25),inset 0 0 0 1px rgb(255 255 255/.07)}
 .book:focus-visible{outline:2px solid var(--red);outline-offset:3px}
-.bksp{position:relative;height:100%;display:grid;grid-template-columns:1fr 1fr;perspective:2600px}
-.book.one .bksp{grid-template-columns:1fr}
+.bksp{position:relative;height:100%;display:grid;grid-template-columns:1fr 1fr;perspective:calc(var(--bw,800px)*1.75)} /* the eye about 3.5 page widths away: a lifted page comes toward it */
+.book.one .bksp{grid-template-columns:1fr;perspective:calc(var(--bw,800px)*3.5)}
 .bksp::before{content:'';position:absolute;inset:2px -4px;border-radius:3px;background:#e7dcc6;box-shadow:0 0 0 1px #c9b996,inset 2px 0 0 #f3ecdd,inset -2px 0 0 #f3ecdd} /* the edges of the pages below */
 .pg{position:relative;overflow:hidden;background:var(--panel);font:var(--fs,15px)/1.45 'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif}
 .pg.l{border-radius:3px 0 0 3px;box-shadow:inset -22px 0 24px -18px rgb(70 45 20/.4)} /* the fold toward the spine */
@@ -2101,18 +2101,92 @@ function trainAnim(t){
   m.position.copy(_ch);m.position.x+=age*.12;m.scale.setScalar(.06+age*.12);m.material.opacity=.55*(1-age/2.2);});
 }
 
-// a sailboat that loops slowly on the sea between the lighthouse and the causeway
+// A sailboat that loops slowly on the sea between the lighthouse and the causeway: a classic wooden sloop, 0.9 m long,
+// with a navy hull, a gold line, varnished wood and brass. It faces +z with its waterline at the origin, so +x is its
+// left. The wind comes from its right, so it heels to the left, and its sails belly out and its boom swings out to the
+// left. Like the train it is smooth and painted, not faceted.
 const boat={};
-{const g=grp('boat',V());boat.g=g;const wood=wm(0x9a6a3e);
+{const g=grp('boat',V());boat.g=g;
  const h=new T.Group();g.add(h);boat.h=h; // rolls and bobs on the waves
- add(h,new T.SphereGeometry(1,16,8,0,Math.PI*2,Math.PI/2,Math.PI/2),wm(0xf4f1ea),[0,.06,0],null,[.17,.16,.45]).castShadow=true; // the lower half of a stretched ball: the hull
- add(h,new T.CircleGeometry(1,16),wood,[0,.061,0],[-Math.PI/2,0,0],[.165,.44,1]);
- add(h,new T.CylinderGeometry(.012,.014,1.15,6),wm(0xd8d2c4),[0,.63,.08]).castShadow=true;
- rod(h,V(0,.18,.08),V(0,.18,-.42),.01,wood);
- // a sail: three triangles round a point pushed out to one side, so it bellies in the wind
- const sail=([a,b,c],m,col)=>{const geo=new T.BufferGeometry().setFromPoints([a,m,b,b,m,c,c,m,a]);geo.computeVertexNormals();add(h,geo,wm(col,{side:T.DoubleSide,flatShading:false})).castShadow=true;};
- sail([V(0,.2,.07),V(0,1.18,.07),V(0,.2,-.41)],V(.06,.6,-.1),0xfbf8ef);
- sail([V(0,1.08,.09),V(0,.14,.12),V(0,.12,.43)],V(.05,.45,.22),0xd8382c);}
+ const bm=(c,o)=>std(c,Object.assign({roughness:.45,envMapIntensity:.35},o||{})),D2=T.DoubleSide;
+ const varn=bm(0x6e3a1f,{roughness:.3}),spar=bm(0xb98247,{roughness:.35}),gold=bm(0xd4a548,{metalness:.7,roughness:.3,envMapIntensity:1}),
+  cream=bm(0xe6dcc4,{roughness:.6}),navy=bm(0x13213a,{roughness:.3,envMapIntensity:.6,side:D2}),glass=bm(0x161c26,{roughness:.1,metalness:.3,envMapIntensity:1}),
+  wire=bm(0x34363a,{roughness:.5}),rope=bm(0xd2c4a4,{roughness:.9});
+ const tex=(w,ht,draw)=>{const c=document.createElement('canvas');c.width=w;c.height=ht;draw(c.getContext('2d'),w,ht);const t=new T.CanvasTexture(c);t.anisotropy=4;return t;};
+ const geo=(p,ix,uv)=>{const b=new T.BufferGeometry();b.setAttribute('position',new T.Float32BufferAttribute(p,3));if(uv)b.setAttribute('uv',new T.Float32BufferAttribute(uv,2));b.setIndex(ix);b.computeVertexNormals();return b;};
+ const line=(par,pts,r,m)=>add(par,new T.TubeGeometry(new T.CatmullRomCurve3(pts),40,r,5,false),m);
+ // The hull is lofted from cross-sections. s runs from the stern (0) to the bow (1); a section runs from the right deck
+ // edge (a=-π/2) under the keel (0) to the left one. hb: half the beam, dp: the depth below the water, fb: the deck
+ // edge above it. The bow leans forward and the transom leans back, so the deck is longer than the waterline.
+ const LB=.9,N=32,K=18,hb=s=>s>.45?.15*(1-((s-.45)/.55)**2.2):.15*(1-.58*((.45-s)/.45)**2),dp=s=>.09*Math.sin(Math.PI*s)**.7,
+  fb=s=>.062+.045*s*s+.014*(1-s)**2,crown=s=>.006*hb(s)/.15;
+ const HP=(s,a)=>{const H=fb(s),d=dp(s),y=H-(H+d)*Math.max(Math.cos(a),0)**1.3,f=(H-y)/(H+d+1e-6),sa=Math.sin(a);
+  return V(hb(s)*Math.sign(sa)*Math.abs(sa)**.75,y,LB*(s-.5)-.08*s**6*f+.06*(1-s)**6*f);};
+ {const p=[],uv=[],ix=[];
+  for(let i=0;i<=N;i++)for(let k=0;k<=K;k++){const v=HP(i/N,Math.PI*(k/K-.5));p.push(v.x,v.y,v.z);uv.push(i/N,(v.y+.3)/.6);}
+  for(let i=0;i<N;i++)for(let k=0;k<K;k++){const a=i*(K+1)+k,c=a+K+1;ix.push(a,a+1,c,a+1,c+1,c);}
+  // painted by height (v): dark red below the water, a cream stripe at the waterline, navy above
+  const paint=tex(4,600,(x,w,ht)=>{const band=(y0,y1,c)=>{x.fillStyle=c;x.fillRect(0,(.3-y1)/.6*ht,w,(y1-y0)/.6*ht);};
+   band(-.3,.3,'#13213a');band(-.3,-.004,'#5e2620');band(-.004,.011,'#e6dcc4');});
+  wadd(h,geo(p,ix,uv),bm(0xffffff,{map:paint,roughness:.3,envMapIntensity:.6,side:D2}));}
+ // the deck, a little crowned: teak planks along the boat, each a little different, with dark seams (u runs across)
+ {const p=[],uv=[],ix=[];
+  for(let i=0;i<=N;i++){const s=i/N,l=HP(s,-Math.PI/2),r=HP(s,Math.PI/2);p.push(l.x,l.y,l.z,0,l.y+crown(s),l.z,r.x,r.y,r.z);uv.push(.5+l.x/.3,s,.5,s,.5+r.x/.3,s);}
+  for(let i=0;i<N;i++){const a=i*3,c=a+3;ix.push(a,a+1,c,a+1,c+1,c,a+1,a+2,c+1,a+2,c+2,c+1);}
+  const planks=tex(128,4,(x,w,ht)=>{for(let j=0;j<16;j++){const k=.88+.24*hash3(j,4,2);x.fillStyle=`rgb(${176*k|0},${124*k|0},${76*k|0})`;x.fillRect(j*8,0,8,ht);
+   x.fillStyle='#4a3020';x.fillRect(j*8,0,1,ht);}});
+  wadd(h,geo(p,ix,uv),bm(0xffffff,{map:planks,roughness:.7,side:D2}));}
+ // the transom: a fan from the middle of the stern's section
+ {const sec=[];for(let k=0;k<=K;k++)sec.push(HP(0,Math.PI*(k/K-.5)));sec.push(V(0,fb(0)+crown(0),sec[0].z));
+  const c=sec.reduce((a,v)=>a.add(v),V()).multiplyScalar(1/sec.length),p=[c.x,c.y,c.z],ix=[];
+  sec.forEach((v,k)=>{p.push(v.x,v.y,v.z);ix.push(0,k+1,(k+1)%sec.length+1);});
+  wadd(h,geo(p,ix),navy);}
+ // a gold line along each side, just under the deck edge, and a varnished toe rail on the edge
+ [-1,1].forEach(sx=>{const cove=[],rail=[];
+  for(let i=0;i<=24;i++){const s=.02+.965*i/24,H=fb(s),d=dp(s),c=HP(s,sx*(Math.PI/2-(.016/(H+d))**(1/1.3)));c.x=c.x*1.03+sx*.0015;cove.push(c);
+   const r=HP(i/24*.995,sx*Math.PI/2);r.y+=.005;rail.push(r);}
+  line(h,cove,.0026,gold);line(h,rail,.0045,varn);});
+ // The cabin: an outline seen from above, raised into varnished sides with a rounded front, under a cream roof. Brass
+ // portholes, a sliding hatch and the doors at the back, and a handrail on each side of the roof.
+ const dk=.074,cz0=-.08,cz1=.17,cw=.08;
+ const plan=e=>{const s=new T.Shape(),r=cw+e;s.moveTo(-r,-(cz0-e));s.lineTo(r,-(cz0-e));s.lineTo(r,-(cz1-cw));s.absarc(0,-(cz1-cw),r,0,Math.PI,true);s.lineTo(-r,-(cz0-e));
+  const x=new T.ExtrudeGeometry(s,{depth:1,bevelEnabled:false,curveSegments:16});x.rotateX(-Math.PI/2);return x;};
+ wadd(h,plan(0),varn,[0,dk,0],null,[1,.045,1]);wadd(h,plan(.006),cream,[0,dk+.045,0],null,[1,.01,1]);
+ const port=(x,z,ry)=>{add(h,new T.TorusGeometry(.011,.0026,6,18),gold,[x,dk+.024,z],[0,ry,0]);add(h,new T.CircleGeometry(.0095,16),glass,[x,dk+.024,z],[0,ry,0]);};
+ [-1,1].forEach(sx=>{[-.05,.005,.06].forEach(z=>port(sx*.0805,z,sx*Math.PI/2));const a=sx*.7;port(Math.sin(a)*.0805,cz1-cw+Math.cos(a)*.0805,a);
+  [-.045,.12].forEach(z=>rod(h,V(sx*.05,dk+.055,z),V(sx*.05,dk+.062,z),.0025,varn));rod(h,V(sx*.05,dk+.062,-.05),V(sx*.05,dk+.062,.125),.003,varn);});
+ wadd(h,new T.BoxGeometry(.07,.012,.07),varn,[0,dk+.061,-.045]);add(h,new T.BoxGeometry(.056,.034,.004),bm(0x4e2915,{roughness:.3}),[0,dk+.022,cz0-.0015]);
+ // a hatch on the foredeck, and the cockpit's side walls (coamings) behind the cabin
+ wadd(h,new T.BoxGeometry(.06,.016,.06),varn,[0,dk+.01,.3]);wadd(h,new T.BoxGeometry(.064,.004,.064),cream,[0,dk+.019,.3]);
+ [-1,1].forEach(sx=>wadd(h,new T.BoxGeometry(.01,.024,.21),varn,[sx*.075,dk+.008,-.19]));
+ // the rudder sits under the stern; its head comes up through the aft deck, and the tiller reaches into the cockpit
+ rod(h,V(0,fb(.03),-.425),V(0,.092,-.425),.006,varn);rod(h,V(0,.09,-.425),V(0,.112,-.27),.005,varn);
+ // the mast, with spreaders that hold the upper shrouds out, and its stays; a red pennant at the top
+ const zm=.1,mt=1.2;
+ wadd(h,new T.CylinderGeometry(.006,.0085,mt-dk-.055,10),spar,[0,(mt+dk+.055)/2,zm]);
+ rod(h,V(-.075,.72,zm),V(.075,.72,zm),.004,spar);add(h,new T.SphereGeometry(.008,10,6),spar,[0,mt,zm]);
+ const stay=(a,b)=>rod(h,a,b,.0016,wire);
+ stay(V(0,1.05,zm),V(0,fb(1)+.01,HP(1,-Math.PI/2).z));stay(V(0,mt,zm),V(0,fb(0)+.01,-.445));
+ [-1,1].forEach(sx=>{const sp=V(sx*.075,.72,zm),cp=V(sx*.14,.086,.08);stay(V(0,1.08,zm),sp);stay(sp,cp);stay(V(0,.68,zm),V(sx*.14,.086,.12));});
+ {const p=V(0,mt-.006,zm),gp=new T.BufferGeometry().setFromPoints([p,p.clone().add(V(0,-.035,0)),p.clone().add(V(.01,-.02,-.13))]);gp.computeVertexNormals();add(h,gp,bm(0xb3352b,{roughness:.8,side:D2}));}
+ // A sail is a triangle from its luff (tack to head) to its leech (clew to head), bellied out to the left by cam times
+ // its width, most just ahead of the middle. Its cloth shows seams parallel to the foot and a darker hem. It casts a
+ // shadow but takes none: the shadow map is too coarse out here, and one sail would stain the other.
+ const sail=(par,tack,head,clew,cam,col)=>{const R=14,C=10,p=[],uv=[],ix=[];
+  for(let i=0;i<=R;i++){const v=i/R,a=tack.clone().lerp(head,v),b=clew.clone().lerp(head,v),ch=a.distanceTo(b);
+   for(let j=0;j<=C;j++){const w=j/C,q=a.clone().lerp(b,w);q.x+=cam*ch*Math.sin(Math.PI*w**.75)*(1-.5*v);p.push(q.x,q.y,q.z);uv.push(w,v);}}
+  for(let i=0;i<R;i++)for(let j=0;j<C;j++){const a=i*(C+1)+j,c=a+C+1;ix.push(a,c,a+1,a+1,c,c+1);}
+  const cloth=tex(32,256,(x,w,ht)=>{x.fillStyle=col;x.fillRect(0,0,w,ht);x.fillStyle='rgba(70,45,25,.14)';for(let k=1;k<12;k++)x.fillRect(0,Math.round(ht*k/12),w,1);
+   x.fillStyle='rgba(70,45,25,.12)';x.fillRect(w-2,0,2,ht);x.fillRect(0,ht-4,w,4);});
+  add(par,geo(p,ix,uv),bm(0xffffff,{map:cloth,roughness:.85,side:D2})).castShadow=true;};
+ // the boom and the mainsail swing out together round the mast; the main sheet holds the boom's end
+ const mg=new T.Group();mg.position.z=zm;mg.rotation.y=-.22;h.add(mg);
+ wadd(mg,new T.CylinderGeometry(.0075,.0075,.485,8),spar,[0,.19,-.2475],[Math.PI/2,0,0]);
+ sail(mg,V(0,.2,-.012),V(0,mt-.03,-.01),V(0,.2,-.48),.075,'#f1e9d6');
+ sail(h,V(0,.135,.445),V(0,1.0,zm+.015),V(.075,.18,-.02),.06,'#c23a2c');
+ const be=V(0,.19,-.47).applyAxisAngle(Y,-.22).add(V(0,0,zm));rod(h,be,V(0,fb(.07)+.005,-.39),.0016,rope);
+ rod(h,V(.075,.18,-.02),V(.08,dk+.022,-.15),.0016,rope); // the jib sheet, to the cockpit
+ [h,mg].forEach(mergeStatic);}
 const _bp=V();
 function boatAnim(t){const w=t*Math.PI*2/40,d=(65+20*Math.sin(w))*Math.PI/180,r=9.8+.7*Math.cos(w),g=boat.g; // a loop of 40 s
  const d2=(65+20*Math.sin(w+.02))*Math.PI/180,r2=9.8+.7*Math.cos(w+.02);
@@ -3463,13 +3537,14 @@ function bkRender(){
 }
 // A turning page is a row of thin strips joined edge to edge, so the paper can bend. turnAt(p) gives, at moment p of the
 // turn (0 to 1), the angle of the paper at u, from the spine (0) to the free edge (1): 0 lies on the page it leaves, 180
-// on the page it lands on. The free edge is held and leads: it lifts first while the paper near the spine follows, so
-// the page bends most near the spine; the edge lands first and bounces once while the rest settles.
-const BK_STRIPS=14,BK_TURN=850,sstep=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
+// on the page it lands on. The paper by the spine leads and the free edge trails, so the page bends in an even curve,
+// up to about 100° from spine to edge in the middle of the turn. The edge lies still at first, and lands last with a
+// small bounce.
+const BK_STRIPS=14,BK_TURN=1000,sstep=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
 function turnAt(p){
- let E=180*sstep(p/.82);if(p>.82){const q=(p-.82)/.18;E-=6*Math.sin(Math.PI*q)*(1-q);}
- const Sp=180*sstep((p-.18)/.8);
- return u=>Sp+(E-Sp)*(1-(1-u)**2);
+ const S=180*sstep(p/.7);let E=180*sstep((p-.3)/.6);
+ if(p>.9){const q=(p-.9)/.1;E-=5*Math.sin(Math.PI*q)*(1-q);}
+ return u=>S+(E-S)*u;
 }
 // One face of a strip of the turning page: page i, cut to the part from off (in px from the page's left edge). A face is
 // 1 px wider than its strip, to hide the seams; on the faces where that pixel sticks out on the left, the page moves
