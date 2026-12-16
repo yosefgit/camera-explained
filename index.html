@@ -2720,10 +2720,10 @@ const HOME_R=1.35,pad=wadd(world,new T.CylinderGeometry(HOME_R,HOME_R,.02,32),wm
 pad.castShadow=false;pad.userData.ground=true;
 
 /* the road */
-// the middle line; the tunnel mouths are MOUTH m in from its ends
+// the middle line
 const roadCurve=new T.CatmullRomCurve3([polar(96,12.4),polar(90,11.6),polar(74,10.4),polar(50,9.7),polar(26,9.5),polar(10,9.1),polar(2,8),
  polar(0,6.5),polar(358,5.3),polar(342,4.4),polar(318,4.3),polar(298,5.3),polar(285,7.2),polar(275,9.5),polar(268,11.6),polar(264,12.4)]);
-const RN=240,rp=roadCurve.getSpacedPoints(RN),RL=roadCurve.getLength(),RW=2,MOUTH=2;
+const RN=240,rp=roadCurve.getSpacedPoints(RN),RL=roadCurve.getLength(),RW=2;
 // the river, gorge to wash; RF: the index of the rapids
 const riverCurve=new T.CatmullRomCurve3([polar(304,13.3),polar(301,11),polar(294,8.8),polar(287,7),polar(281,5.9),polar(268,5.5),polar(252,6.1),polar(240,8),polar(234,10.6),polar(231,13.3)]);
 const vp=riverCurve.getSpacedPoints(120),RV_W=i=>1.1+.35*Math.sin(i*.09);
@@ -2731,16 +2731,27 @@ const vp=riverCurve.getSpacedPoints(120),RV_W=i=>1.1+.35*Math.sin(i*.09);
 let BR_I=0,BR_J=0;{let best=1e9;rp.forEach((p,i)=>vp.forEach((q,j)=>{const d=Math.hypot(p.x-q.x,p.z-q.z);if(d<best){best=d;BR_I=i;BR_J=j;}}));}
 const BR_S=BR_I/RN*RL,DECK=.64,RF=BR_J+9,SHELF=.3;
 const roadY=s=>.025+(DECK-.025)*sm((3.7-Math.abs(s-BR_S))/2.2);
-const _rd=V();
-// p: the road surface at distance s, lane m to the right (facing east); d: its unit direction. Past the ends the road
-// runs straight on into the tunnels.
-function roadAt(s,lane,p,d){const u=clamp(s/RL*RN,0,RN-1e-6),i=Math.floor(u),f=u-i,a=rp[i],b=rp[i+1];
- _rd.subVectors(b,a).setY(0).normalize();p.lerpVectors(a,b,f);
- const over=s<0?s:s>RL?s-RL:0;p.addScaledVector(_rd,over);
- p.x+=-_rd.z*lane;p.z+=_rd.x*lane;p.y=roadY(s);
- if(d){const h=.05;d.copy(_rd).setY((roadY(s+h)-roadY(s-h))/(2*h)).normalize();}return p;}
-const road={L:RL,W:RW,mouth:MOUTH,at:roadAt,y:roadY};
-{const g=ribbon(rp,()=>RW,0,4),pa=g.attributes.position;for(let i=0;i<=RN;i++){const y=roadY(i/RN*RL)+.004;pa.setY(2*i,y);pa.setY(2*i+1,y);}g.computeVertexNormals();
+// Where the tunnel mouths are on the road, [west, east]: far enough in from its ends for tunnels deep enough to hide
+// a vehicle in the dark; the east one at the foot of the bridge's ramp, so the road is level where it goes in.
+const MS=[3.6,BR_S+3.7],_rd=V(),ry=s=>roadY(clamp(s,MS[0],MS[1]));
+// p: the road surface at distance s, lane m to the right (facing east); d: its unit direction. Past the mouths the road
+// runs on straight and level, along the tunnels.
+function roadAt(s,lane,p,d){const e=clamp(s,MS[0],MS[1]),u=e/RL*RN,i=Math.min(Math.floor(u),RN-1),f=u-i,a=rp[i],b=rp[i+1];
+ _rd.subVectors(b,a).setY(0).normalize();p.lerpVectors(a,b,f).addScaledVector(_rd,s-e);
+ p.x+=-_rd.z*lane;p.z+=_rd.x*lane;p.y=ry(s);
+ if(d){const h=.05;d.copy(_rd).setY((ry(s+h)-ry(s-h))/(2*h)).normalize();}return p;}
+// The tunnels run on from the mouths, each as deep as the disc allows with TB of rock each side of its middle line
+// (bore: [west, east]). VN black veils across a tunnel, VS apart from V0 deep, each let 1-VA of the light through,
+// so a vehicle grows dark as it drives in; past the last one almost no light is left. veil(z): the light left at z
+// deep. hide(i,len): how deep in tunnel i a vehicle len long goes out of sight, its far end still short of the back
+// wall.
+const TB=1.25,VA=.3,VS=.05,V0=.32,VN=26,bore=MS.map((s,i)=>{const p=roadAt(s,0,V(),null),d=roadAt(s+(i?1:-1),0,V(),null).sub(p).normalize();
+ let k=0;while([-TB,TB].every(o=>Math.hypot(p.x+d.x*k-d.z*o,p.z+d.z*k+d.x*o)<WR+.05))k+=.02;return k-.1;});
+const road={L:RL,W:RW,mouth:MS,at:roadAt,y:ry,bore,veil:z=>(1-VA)**clamp((z-V0)/VS+1,0,VN),hide:(i,len)=>Math.min(1.2,bore[i]-.08-len)};
+// the road between the mouths; v counts from the road's start, so the lines keep their places
+{const i0=Math.floor(MS[0]/RL*RN)+1,i1=Math.ceil(MS[1]/RL*RN)-1,ss=[MS[0]];for(let i=i0;i<=i1;i++)ss.push(i/RN*RL);ss.push(MS[1]);
+ const g=ribbon(ss.map(s=>roadAt(s,0,V(),null)),()=>RW,0,4),pa=g.attributes.position,uv=g.attributes.uv;
+ ss.forEach((s,i)=>{const y=roadY(s)+.004;pa.setY(2*i,y);pa.setY(2*i+1,y);uv.setY(2*i,uv.getY(2*i)+MS[0]/4);uv.setY(2*i+1,uv.getY(2*i+1)+MS[0]/4);});g.computeVertexNormals();
  // asphalt: u across, v along, 4 m to a repeat
  const cv=document.createElement('canvas');cv.width=64;cv.height=256;const x=cv.getContext('2d');x.fillStyle='#46423f';x.fillRect(0,0,64,256);
  let sd=3;const rnd=()=>(sd=sd*16807%2147483647)/2147483647;for(let i=0;i<900;i++){x.fillStyle=rnd()<.5?'rgba(255,255,255,.06)':'rgba(0,0,0,.08)';x.fillRect(rnd()*64,rnd()*256,1+rnd()*2,1+rnd()*2);}
@@ -2805,11 +2816,11 @@ const SUBJ={
  windpump:{name:'Windpump',p:V(),lens:'zoom',spin:{dps:3*360,what:'windpump\'s wheel',turns:'The wheel turns'},tip:'Use the all-round zoom at about 60 mm. Then the whole wheel fits in the frame.',how:'Its wheel turns three times a second in the wind and pumps water into the tank. At 1/2000 s the blades stand still, at 1/30 s they blur. On the mirrorless body, choose the electronic shutter and zoom in until the wheel fills the frame: the rows are read one after another, so the blades bend.'},
  diner:{name:'Roadside diner',p:V(),lens:'zoom',tip:'Use the all-round zoom. Come back at blue hour, when its neon sign is lit.',how:'After sunset the light turns deep blue for a short time, and the sign and the windows light up. The lamps are then not much brighter than the dusk around them, so one photo keeps both.'},
  camp:{name:'Camp',p:V(),lens:'zoom',tip:'Use the all-round zoom at about 50 mm.',how:'By day the camp is quiet. After sunset the campfire burns, and its light flickers on the tent. Hold still and use a tripod: the fire is bright, but the tent is dim.'},
- hawk:{name:'Hawk',p:V(),lens:'tele',moving:true,tip:()=>'It circles over the gorge, '+away(SUBJ.hawk.p)+' away. Only the telephoto lens makes it big enough.',how:'The camera follows it and keeps it in focus (continuous AF). It banks as it turns, and its wings flap now and then: use 1/2000 s to freeze them.',night:'It rests on a dead tree by the gorge until the morning.'},
+ hawk:{name:'Hawk',p:V(),lens:'tele',moving:true,tip:()=>'It hunts over the gorge, '+away(SUBJ.hawk.p)+' away. Only the telephoto lens makes it big enough.',how:'The camera follows it and keeps it in focus (continuous AF). It banks as it turns. Now and then it stops and hangs in the air, beating its wings while it looks down for prey. Use 1/2000 s to freeze the wings.',night:'It rests on a dead tree by the gorge until the morning.'},
  coyote:{name:'Coyote',p:V(),lens:'tele',tip:()=>'It is on a ridge '+away(SUBJ.coyote.p)+' away. Use the telephoto lens.',how:'It looks about, sniffs the air and now and then walks a few steps along the ridge or sits down. At 400 mm a small shake moves the picture a lot, so use a short shutter time.',night:'At night it lies on the ridge, and now and then rises on its front legs to howl at the sky. Use the widest aperture and a high ISO, and take the photo while it holds still.'},
  climber:{name:'Climber',p:V(),lens:'tele',tip:()=>'She is on the cliff face, '+away(SUBJ.climber.p)+' away. Use the telephoto lens.',how:'She climbs slowly up the crack and stops to rest now and then. Her red rope shows well against the rock.',night:'She rests on a ledge with her headlamp on. Its small light is very bright against the dark cliff.'},
  cactus:{name:'Cactus flower',p:V(),lens:'macro',tip:'The macro lens shows each petal and each spine.',how:'It opens in the morning and closes at night. Its spines stand out against the petals. At this distance the sharp zone is a few millimetres deep, so close the aperture to f/11 or more.',night:'Its petals are closed until the morning.'},
- lizard:{name:'Horned lizard',p:V(),lens:'macro',tip:'It is about 8 cm long. The macro lens makes it fill the frame.',how:'It sits on a rock in the sun and turns its head now and then. The canyon is far behind it, so at f/2.8 the background turns into soft colour.',night:'It sleeps under the edge of the rock until the sun warms it.'},
+ lizard:{name:'Horned lizard',p:V(),lens:'macro',tip:'It is about 8 cm long. The macro lens makes it fill the frame.',how:'It sits on a rock in the sun. Now and then it turns its head, steps a little to one side or opens its mouth for a few seconds. The canyon is far behind it, so at f/2.8 the background turns into soft colour.',night:'It sleeps under the edge of the rock until the sun warms it.'},
  succulent:{name:'Succulent',p:V(),lens:'macro',tip:'The macro lens shows the pattern of its leaves.',how:'Its thick leaves grow in a spiral, each one a little turned from the one below. Use f/16 to get every leaf sharp.'},
  scorpion:{name:'Scorpion',p:V(),lens:'macro',moving:true,tip:'It is about 6 cm long. The macro lens shows it almost at life size.',how:'It walks a few steps across the rock, then waits. Focus on its claws, and use f/11 or more.',night:'At night it hunts: it walks across the rock and back.'}
 };
@@ -2832,23 +2843,42 @@ run(cyLizard(spot('lizard',240,1.3),C));
 run(cySucculent(spot('succulent',160,1.25),C));
 run(cyScorpion(spot('scorpion',120,1.3),C));
 
-/* the rim, low where the sun rises and sets; towers in the river's way are left out */
+/* the rim, low where the sun rises and sets; towers in the river's or a tunnel's way are left out */
 {const parts=[],RIM=[[2,50,5.2],[50,80,.7],[80,90,3.6],[101,163,3],[163,207,.6],[207,258,3.3],[271,300,4.2],[300,362,5]];
- const wet=(p,w)=>vp.some((q,j)=>Math.hypot(p.x-q.x,p.z-q.z)<w/2+RV_W(j)/2+.15);
+ // each tunnel's mouth p on the road's middle line, its way in d and its depth D
+ const ends=MS.map((s,i)=>{const p=roadAt(s,0,V(),null),d=roadAt(s+(i?1:-1),0,V(),null).sub(p).normalize();return{s,p,d,D:bore[i]};});
+ const wet=(p,w)=>vp.some((q,j)=>Math.hypot(p.x-q.x,p.z-q.z)<w/2+RV_W(j)/2+.15),
+  bored=(p,w)=>ends.some(({p:q,d,D})=>{const x=p.x-q.x,z=p.z-q.z,a=x*d.x+z*d.z;return a>-w/2&&a<D+.1+w/2&&Math.abs(z*d.x-x*d.z)<TB+w/2;});
  let seed=1;for(const[a0,a1,h]of RIM){for(let a=a0;a<a1;a+=5.5){const hh=h*(.8+.4*hash3(a,seed,1)),w=1.9+.8*hash3(a,seed,2),r=12.15+.4*hash3(a,seed,3);seed++;
-  if(wet(polar(a,r),w*.9))continue;
+  if(wet(polar(a,r),w*.9)||bored(polar(a,r),w*1.1))continue;
   parts.push([strata(w,hh,seed),new T.Matrix4().compose(polar(a,r,-.02),new T.Quaternion().setFromAxisAngle(Y,hash3(a,seed,4)*6),V(1,1,1))]);
-  if(hh>2&&!wet(polar(a+2,r-.9),w*.7))parts.push([strata(w*.75,hh*.35,seed+50),new T.Matrix4().compose(polar(a+2,r-.9,-.02),new T.Quaternion().setFromAxisAngle(Y,hash3(a,seed,5)*6),V(1,1,1))]);}}
- // tunnel mouths, in front of a rock that holds a vehicle until it is out of sight; only its front is dark, so it reads as a tunnel
- for(const s of[MOUTH,RL-MOUTH]){const p=roadAt(s,0,V(),null),d=roadAt(s+(s>MOUTH?1:-1),0,V(),null).sub(p).normalize(),q=new T.Quaternion().setFromAxisAngle(Y,Math.atan2(d.x,d.z)),side=V(-d.z,0,d.x);
-  for(const k of[-1,1])parts.push([strata(1.6,2.6,s+k),new T.Matrix4().compose(p.clone().addScaledVector(side,k*1.75).addScaledVector(d,.5),q,V(1,1,1))]);
-  parts.push([bands(block(3.4,1.4,s+9),s,1.3),new T.Matrix4().compose(p.clone().addScaledVector(d,.5).setY(1.3),q,V(1,1,1))]);
-  const portal=new T.Group();portal.position.copy(p);portal.quaternion.copy(q);world.add(portal);portal.userData.what='the tunnel';
-  const cm=std(0xb8b0a2,{roughness:.8});
-  wadd(portal,new T.BoxGeometry(.25,1.25,.4),cm,[-1.15,.62,.05]);wadd(portal,new T.BoxGeometry(.25,1.25,.4),cm,[1.15,.62,.05]);
-  wadd(portal,new T.CylinderGeometry(1.27,1.27,.4,24,1,false,-Math.PI/2,Math.PI),cm,[0,1.2,.05],[Math.PI/2,0,0],[1,1,.45]);
-  const tb=bands(new T.BoxGeometry(2.1,1.7,2.1),s,.85);tb.attributes.color.array.fill(.04,90);add(portal,tb,rockM,[0,.85,1.3]);
-  mergeStatic(portal);C.keep.push([p.clone().addScaledVector(d,.8),2.6]);}
+  if(hh>2&&!wet(polar(a+2,r-.9),w*.7)&&!bored(polar(a+2,r-.9),w*.85))parts.push([strata(w*.75,hh*.35,seed+50),new T.Matrix4().compose(polar(a+2,r-.9,-.02),new T.Quaternion().setFromAxisAngle(Y,hash3(a,seed,5)*6),V(1,1,1))]);}}
+ // The tunnels (see bore): a concrete portal, a bore dark inside, the rock round it, and rocks beside and over the
+ // portal that join it to the rim. In a portal's frame +z runs into the tunnel and y=0 is the road. The rock joins
+ // the cliffs' mesh; each tunnel's concrete and dark inside are one mesh, coloured by vertex; both tunnels' veils one.
+ const OW=RW/2,FW=1.4,FH=1.6,FD=.3,veils=[],cc=new T.Color(0xb8b0a2),cm=std(0xffffff,{roughness:.8,vertexColors:true});
+ const hole=[[OW,0]];for(let k=0;k<=12;k++){const a=k/12*Math.PI;hole.push([OW*Math.cos(a),.72+.55*Math.sin(a)]);}hole.push([-OW,0]); // the opening
+ const shape=pts=>new T.Shape(pts.map(([x,y])=>new T.Vector2(x,y))),inside=shape(hole);
+ // dark faces in its frame, from quads [a, b, c, d] that run round the face's front
+ const dark=(quads,v)=>{const pos=[];for(const[a,b,c,d]of quads)pos.push(...a,...b,...c,...a,...c,...d);
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(pos.map(()=>v),3));g.computeVertexNormals();return g;};
+ ends.forEach(({s,p,d,D})=>{const q=new T.Quaternion().setFromAxisAngle(Y,Math.atan2(d.x,d.z)),side=V(-d.z,0,d.x),gy=-p.y-.02; // gy: just under the sand
+  for(const k of[-1,1])parts.push([strata(1.6,2.6,s+k),new T.Matrix4().compose(p.clone().addScaledVector(side,k*2.05).addScaledVector(d,.75).setY(-.02),q,V(1,1,1))]);
+  parts.push([bands(block(3.4,1.4,s+9),s,p.y+FH-.05),new T.Matrix4().compose(p.clone().addScaledVector(d,.9).setY(p.y+FH-.05),q,V(1,1,1))]);
+  const pm=new T.Matrix4().compose(p,q,V(1,1,1)),front=shape([[-FW,gy],[FW,gy],[FW,FH],[-FW,FH]]);front.holes.push(shape(hole));
+  const fr=new T.ExtrudeGeometry(front,{depth:FD,bevelEnabled:false});fr.setAttribute('color',new T.Float32BufferAttribute(new Array(fr.attributes.position.count).fill(cc.toArray()).flat(),3));
+  const tun=[[fr,pm]];
+  // the rock round the bore, open at the front, where the portal is
+  const rk=new T.BoxGeometry(2*TB,FH-gy,D+.1-FD).translate(0,(FH+gy)/2,(D+.1+FD)/2);rk.setIndex([...rk.index.array].slice(0,30));rk.clearGroups();
+  parts.push([bands(rk,s,p.y),pm]);
+  // inside: the walls and roof, the floor and the back wall
+  const wall=[];for(let k=0;k+1<hole.length;k++){const[x0,y0]=hole[k],[x1,y1]=hole[k+1];wall.push([[x0,y0,FD],[x0,y0,D],[x1,y1,D],[x1,y1,FD]]);}
+  const bk=new T.ShapeGeometry(inside).rotateY(Math.PI).translate(0,0,D);bk.setAttribute('color',new T.Float32BufferAttribute(new Array(bk.attributes.position.count*3).fill(.02),3));
+  tun.push([dark(wall,.035),pm],[dark([[[-OW,.006,0],[-OW,.006,D],[OW,.006,D],[OW,.006,0]]],.05),pm],[bk,pm]);
+  for(let k=0;k<VN&&V0+k*VS<D-.04;k++)veils.push([new T.ShapeGeometry(inside).rotateY(Math.PI),pm.clone().multiply(new T.Matrix4().makeTranslation(0,0,V0+k*VS))]);
+  wadd(world,joinGeo(tun),cm).userData.what='the tunnel';C.keep.push([p.clone().addScaledVector(d,.8),2.6],[p.clone().addScaledVector(d,D-.6),2]);});
+ // the veils: pure black, so their order does not matter; clicks and the lens look through them
+ const vm=add(world,joinGeo(veils),new T.MeshBasicMaterial({color:0,transparent:true,opacity:VA,depthWrite:false}));vm.raycast=()=>{};
  const m=wadd(world,joinGeo(parts),rockM);m.userData.what='the cliffs';}
 
 /* plants and stones, placed by a fixed seed */
@@ -3380,17 +3410,18 @@ function cySedan(K){
   aim:{y:[.24,.24],z:[0,0],hw:[.325,.325],hd:[.725,.725]}};}
 
 function cyCars(C){
- const R=C.road,K=cyCarsKit(),IN=.45, // how deep in a tunnel a vehicle is out of sight
+ const R=C.road,K=cyCarsKit(),
   pf=V(),pr=V(),fw=V(),wp=V(),wn=V(),e=V(),col=new T.Color(),M=new T.Matrix4(),FLIP=new T.Matrix4().makeRotationY(Math.PI);
- // [model, key, way (+1: east), lane, speed in m/s, time it leaves its tunnel]
- const cars=[[cyPickup(K),'truck',1,.5,2.2,-3.364],[cySedan(K),'car',-1,-.5,2.6,-9.462]].map(([o,key,dir,lane,v,t0])=>{
-  C.world.add(o.g);const L=R.L,m=R.mouth,fe=o.front-o.zm,re=o.zm-o.back,from=dir>0?m:L-m,to=dir>0?L-m:m;
-  // s0: its front IN deep in the tunnel it leaves; s1: its back IN deep in the other
-  const s0=from-dir*(IN+fe),s1=to+dir*(IN+re);
+ // [model, key, way (+1: east), lane, speed in m/s, time its middle passes the middle of the road]
+ const cars=[[cyPickup(K),'truck',1,.5,2.2,4.0505],[cySedan(K),'car',-1,-.5,2.6,16.794]].map(([o,key,dir,lane,v,tm])=>{
+  C.world.add(o.g);const L=R.L,fe=o.front-o.zm,re=o.zm-o.back,a=dir>0?0:1,from=R.mouth[a],to=R.mouth[1-a];
+  // s0: its front out of sight in the tunnel it leaves (a: 0 the west one, 1 the east one); s1: its back out of sight
+  // in the other; t0: when it leaves
+  const s0=from-dir*(R.hide(a,fe+re)+fe),s1=to+dir*(R.hide(1-a,fe+re)+re),t0=tm-dir*(L/2-s0)/v;
   return Object.assign(o,{key,dir,lane,v,t0,s0,D:dir*(s1-s0)/v,s:s0,on:false,
    lp:o.lamps.map(l=>Object.assign(l,{e:BW.LAMPS.find(q=>q.m===l.m)}))});});
  // how far a point at road distance s is inside a tunnel (negative outside)
- const deep=s=>Math.max(R.mouth-s,s-(R.L-R.mouth));
+ const deep=s=>Math.max(R.mouth[0]-s,s-R.mouth[1]);
  // Both axles sit on the lane, so it tilts on the ramps. Out of sight it waits where it comes out. Its aim point is
  // just inside its side facing home.
  function pose(o,t){
@@ -3399,18 +3430,18 @@ function cyCars(C){
   g.position.addVectors(pf,pr).multiplyScalar(.5);g.position.y+=.004;fw.subVectors(pf,pr).normalize();
   g.rotation.set(-Math.asin(fw.y),Math.atan2(fw.x,fw.z),0);g.visible=on;g.updateMatrixWorld(true);
   const p=C.SUBJ[o.key].p,A=o.aim;
-  if(!on){R.at(o.dir>0?R.mouth:R.L-R.mouth,o.lane,p,null);p.y+=A.y[0];return;}
+  if(!on){R.at(R.mouth[o.dir>0?0:1],o.lane,p,null);p.y+=A.y[0];return;}
   const y=g.rotation.y,dx=-g.position.x,dz=-g.position.z,n=Math.hypot(dx,dz)||1,hx=(dx*Math.cos(y)-dz*Math.sin(y))/n,hz=(dx*Math.sin(y)+dz*Math.cos(y))/n;
   const q=(Math.abs(hz)+1e-6)/A.hd[0]/((Math.abs(hx)+1e-6)/A.hw[0]),k=sm((q-.6)/.8),hw=lerp(A.hw[0],A.hw[1],k),hd=lerp(A.hd[0],A.hd[1],k),
    d=.95*Math.min(hw/(Math.abs(hx)+1e-6),hd/(Math.abs(hz)+1e-6));
   p.set(hx*d,lerp(A.y[0],A.y[1],k),lerp(A.z[0],A.z[1],k)-o.zm+hz*d).applyMatrix4(g.matrixWorld);}
  function roll(o,t){const a=o.v*t/o.r;o.wheels.forEach(([x,y,z],i)=>{M.makeRotationX(a);if(x<0)M.multiply(FLIP);M.setPosition(x,y,z);o.hub.setMatrixAt(i,M);});o.hub.instanceMatrix.needsUpdate=true;}
- // Lamps are brightest seen straight on, and dark in a tunnel or out of sight. Front and back lamps get the body's
- // width as slack (see TRAILS in 4-world.js).
+ // Lamps are brightest seen straight on, dim behind a tunnel's veils, and dark out of sight. Front and back lamps get
+ // the body's width as slack (see TRAILS in 4-world.js).
  C.TRAILS.push({on:()=>LIT.lamp>.01,
   at(t,add,eye){for(const o of cars){pose(o,t);
    for(const l of o.lp){wp.copy(l.p).applyMatrix4(o.b.matrixWorld);wn.copy(l.n).transformDirection(o.b.matrixWorld);
-    const c=wn.dot(e.copy(eye).sub(wp).normalize()),f=o.on?sm((c-l.f0)/.5)*(l.m===K.mark?1:.35+.65*sm(c))*sm((.3-deep(o.s+o.dir*(l.p.z-o.zm)))/.15):0,
+    const c=wn.dot(e.copy(eye).sub(wp).normalize()),f=o.on?sm((c-l.f0)/.5)*(l.m===K.mark?1:.35+.65*sm(c))*R.veil(deep(o.s+o.dir*(l.p.z-o.zm))):0,
      bk=l.e.k*LIT.lamp*LIT.lampD,k=l.e.night;
     add(wp,l.r,col.setRGB((k.r*bk)**2.2*f,(k.g*bk)**2.2*f,(k.b*bk)**2.2*f),l.s);}}}, // the lens shader takes the scene's colours to the power 2.2
   show(v){if(!v)for(const m of[K.head,K.tail,K.mark])m.emissive.setRGB(0,0,0);}}); // applyLight lights them again before the next render
@@ -3540,24 +3571,47 @@ function cyHawk(g,C){
   wadd(tg,shadeFaces(joinGeo(tp),41,.3,.22,0,2.6),wm(0x9d9488,{vertexColors:true}));}
  tg.updateMatrixWorld(true);
  // perched: pitched PP, turned a little from home (PY) to show its face; PR puts its feet on the limb
- const PG=g.worldToLocal(tg.localToWorld(V(-.464,2.21,.312))),hv=g.worldToLocal(V()).sub(PG),PY=Math.atan2(hv.x,hv.z)+.45,PP=-.85,
+ const PG=g.worldToLocal(tg.localToWorld(V(-.464,2.21,.312))),hd=g.worldToLocal(V()).sub(PG),PY=Math.atan2(hd.x,hd.z)+.45,PP=-.85,
   PR=PG.clone().sub(V(0,-.045-.118*Math.cos(.85),-.02-.118*Math.sin(.85)).applyEuler(new T.Euler(PP,PY,0,'YXZ')));
 
- // flight: about 2.2 m round g, once in 9 s
- const W0=Math.PI*2/9,fly=(t,o)=>{const r=2.2+.18*Math.sin(t*.13);return o.set(Math.cos(t*W0)*r+.2*Math.sin(t*.05),.25*Math.sin(t*.21)+.12*Math.sin(t*.07+1),Math.sin(t*W0)*r+.2*Math.cos(t*.043));};
+ // Flight: a loop about 2 m round g, set a little toward home (+z), over the river. It wanders, speeds up and slows
+ // down, and flies lower when faster, as in a dive. path(s) is the place at path time s. Once in HP s, from H0 to H1 s
+ // into the cycle, it slows to a stop and hangs in the air (hov), so path time runs at 1-HK of world time there (tau);
+ // the ramps are HR long.
+ const W0=.7,path=(s,o)=>{const a=W0*s+.55*Math.sin(.29*s+.4)+.35*Math.sin(.61*s+1.9),w=(.16*Math.cos(.29*s+.4)+.21*Math.cos(.61*s+1.9))/W0,
+   r=1.75+.4*Math.sin(.23*s+.7)+.25*Math.sin(.53*s+2.3);
+  return o.set(.7*Math.sin(.11*s+1.1)+.3*Math.sin(.27*s+.2)+Math.cos(a)*r*1.1,.25*Math.sin(.19*s+.5)+.15*Math.sin(.47*s+1.3)-.25*w,
+   .55+.45*Math.sin(.13*s+2.4)+.2*Math.sin(.31*s)+Math.sin(a)*r*.9);},
+  HP=27,H0=13,H1=19,HR=1.4,HK=.96,hov=t=>{const u=((t%HP)+HP)%HP;return sm((u-H0)/HR)*(1-sm((u-H1+HR)/HR));},
+  // path time: world time less HK times the time spent hanging, in closed form (smoothstep's integral is x^3-x^4/2)
+  tau=t=>{const k=Math.floor(t/HP),u=t-k*HP,S=x=>x*x*x-x*x*x*x/2,w=H1-H0-HR,x0=(u-H0)/HR,x1=(u-H1+HR)/HR;
+   return t-HK*(k*w+(u<=H0?0:x0<1?HR*S(x0):x1<=0?HR/2+u-H0-HR:x1<1?w-HR/2+HR*(x1-S(x1)):w));},
+  fly=(t,o)=>path(tau(t),o);
+ // Where it looks: every LS s it quickly turns and tilts its head, to a new side or back to the front, and holds it
+ // there; a new side is more likely while it hangs in the air. look(t,j): j 0 turn, 1 tilt, 2 nod, each -1 to 1.
+ const LS=1.1,lk=(k,j)=>hash3(k,31,0)<.35+.5*hov(k*LS)?2*hash3(k,37,j)-1:0,
+  look=(t,j)=>{const k=Math.floor(t/LS);return lerp(lk(k-1,j),lk(k,j),sm((t-k*LS)/.25));};
  const f0=V(),f1=V(),f2=V(),st={},M=Array.from({length:19},()=>new T.Matrix4()),q=new T.Quaternion(),qa=new T.Quaternion(),qh=new T.Quaternion(),E=new T.Euler(),sc=V(),sh=V(),w=V(),f=V(),TAILP=V(0,.012,-.14);
  // With LIT.sleep it flies to the perch (a), flares (fl) and folds its wings (fold). The bank comes from how fast the
- // path turns.
- function place(t){const z=LIT.sleep,a=sm(z/.4),fl=sm((z-.2)/.12)*(1-sm((z-.4)/.12)),fold=sm((z-.38)/.2),dt=.05;
+ // path turns. Hanging in the air (hv) it holds its body up and its tail spread, and beats its wings; it beats them
+ // too in short bursts as it flies, and as it sets off again. As it slows it turns side on to home (g's +z), a little
+ // toward it, so its head shows: to the side it was heading when the stop began. Both headings are blended as turns
+ // from yr, its heading where the nearer ramp of the stop begins, so the blend never jumps a whole turn.
+ const burst=(u,b0,b1)=>Math.min(1,3*cyWildArc(cyWildRamp(u,b0,b1)));
+ function place(t){const z=LIT.sleep,a=sm(z/.4),fl=sm((z-.2)/.12)*(1-sm((z-.4)/.12)),fold=sm((z-.38)/.2),dt=.05,hv=hov(t)*(1-a),
+   k0=Math.floor(t/HP)*HP,h0=k0+H0,hr=t-k0<(H0+H1)/2?h0:k0+H1-HR;
+  fly(h0+dt,f2);fly(h0-dt,f0);const side=(f2.x>f0.x?1:-1)*(Math.PI/2-.35);
+  fly(hr+dt,f2);fly(hr-dt,f0);const yr=Math.atan2(f2.x-f0.x,f2.z-f0.z);
   fly(t-dt,f0);fly(t,f1);fly(t+dt,f2);
-  const vx=f2.x-f0.x,vy=f2.y-f0.y,vz=f2.z-f0.z,yaw=Math.atan2(vx,vz),pitch=-Math.asin(vy/Math.hypot(vx,vy,vz)),
-   ax=(f2.x-2*f1.x+f0.x)/(dt*dt),az=(f2.z-2*f1.z+f0.z)/(dt*dt),bank=-clamp(.37*(ax*Math.cos(yaw)-az*Math.sin(yaw)),-.6,.6);
-  const u=((t%18)+18)%18,e=Math.min(1,3*cyWildArc(cyWildRamp(u,4,5.6)))*(1-a),ph=(u-4)*Math.PI*5; // 2.5 beats a second
+  const vx=f2.x-f0.x,vy=f2.y-f0.y,vz=f2.z-f0.z,yp=Math.atan2(vx,vz),yaw=yr+lerp(wrapA(yp-yr),wrapA(side-yr),hv),pitch=lerp(-Math.asin(vy/Math.hypot(vx,vy,vz)),-.45,hv),
+   ax=(f2.x-2*f1.x+f0.x)/(dt*dt),az=(f2.z-2*f1.z+f0.z)/(dt*dt),bank=-clamp(.37*(ax*Math.cos(yp)-az*Math.sin(yp)),-.6,.6);
+  const u=((t%HP)+HP)%HP,e=Math.max(burst(u,3,4.6),burst(u,8.6,9.8),burst(u,H1-.6,H1+1.6),Math.min(1,1.25*hv))*(1-a),ph=t*Math.PI*5; // 2.5 beats a second
   hk.position.lerpVectors(f1,PR,a);hk.position.y-=.02*e*Math.cos(ph);
+  hk.position.x+=hv*.04*Math.sin(t*1.7);hk.position.z+=hv*.03*Math.sin(t*1.3+1); // it holds its place, but not exactly
   hk.rotation.set(lerp(pitch*(1-a)-.55*fl,PP,fold),yaw+wrapA(PY-yaw)*sm((a-.4)/.6),bank*(1-a),'YXZ');
-  Object.assign(st,{a,fl,fold,bank,e,ph});
+  Object.assign(st,{a,fl,fold,bank,e,ph,hv});
   C.SUBJ.hawk.p.copy(hk.position).applyMatrix4(g.matrixWorld);}
- function pose(t){const{a,fl,fold:z,bank,e,ph}=st,up=Math.max(0,-Math.sin(ph)),dn=Math.max(0,Math.sin(ph));
+ function pose(t){const{a,fl,fold:z,bank,e,ph,hv}=st,up=Math.max(0,-Math.sin(ph)),dn=Math.max(0,Math.sin(ph));
   // wings: on the upstroke the hand folds back; perched they lie back along the body
   let ap=lerp(.06+.12*e*Math.sin(ph),-.5,fl),ay=lerp(.08,-.2,fl),ar=lerp(.13+e*(.55*Math.cos(ph)-.08),.65,fl),hy=lerp(.12+.5*e*up,.02,fl),hr=lerp(.06-.3*e*up+.1*e*dn,-.08,fl);
   ap=lerp(ap,Math.PI/2,z);ay=lerp(ay,Math.PI/2,z);ar*=1-z;hy*=1-z;hr*=1-z;
@@ -3568,12 +3622,13 @@ function cyHawk(g,C){
    for(let i=0;i<5;i++){f.set(s*.17*hx,0,FZ[i]*hz).applyQuaternion(qh).add(w);f.x+=s*.003*i*z;
     q.setFromEuler(E.set(0,s*FA[i]*(1-z)*(1+.4*fl),s*FU[i]*(1-z),'YXZ')).premultiply(qh);M[o+2+i].compose(f,q,sc.set(lerp(1,.75,z),1,1));}}
   M[0].makeScale(1+.012*z*Math.sin(t*2),1+.012*z*Math.sin(t*2),1); // it breathes on the perch
-  M[2].compose(TAILP,q.setFromEuler(E.set(lerp(lerp(.06,-.45,fl),-.12,z),0,-bank*.4*(1-a),'YXZ')),sc.set(lerp(lerp(1,1.15,fl),.32,z),1,1));
-  // legs: back in flight, forward to land, down when perched
-  const la=lerp(lerp(1.35,-.6,fl),.85,z),ls=lerp(.75,1,Math.max(fl,z));
+  M[2].compose(TAILP,q.setFromEuler(E.set(lerp(lerp(.06-.4*hv,-.45,fl),-.12,z),0,-bank*.4*(1-a),'YXZ')),sc.set(lerp(lerp(1+.2*hv,1.15,fl),.32,z),1,1));
+  // legs: back in flight, lower while it hangs in the air, forward to land, down when perched
+  const la=lerp(lerp(1.35-.5*hv,-.6,fl),.85,z),ls=lerp(.75,1,Math.max(fl,z));
   for(const s of[1,-1])M[s>0?17:18].compose(sh.set(s*.032,-.045,-.02),q.setFromEuler(E.set(la,0,0,'YXZ')),sc.set(1,ls,1));
-  // the head stays level as the body banks
-  cyWildBone(M[1],null,0,.035,.14,lerp(lerp(.25,.6,fl),.75,z),lerp(-bank*.8+.25*Math.sin(t*.8)+.15*Math.sin(t*2.1+1),.7*Math.sin(t*.23)+.35*Math.sin(t*.61),z),lerp(-bank*.85,.08*Math.sin(t*.4),z),'XYZ');
+  // the head stays level as the body banks, looks about (look), and looks down while it hangs in the air
+  cyWildBone(M[1],null,0,.035,.14,lerp(lerp(.25+.6*hv+.15*look(t,2),.6,fl),.75,z),lerp(-bank*.8+.7*look(t,0)+.06*Math.sin(t*2.1+1),.7*Math.sin(t*.23)+.35*Math.sin(t*.61),z),
+   lerp(-bank*.85+.4*look(t,1),.08*Math.sin(t*.4),z),'XYZ');
   rig.pose(M);}
  let lt=NaN,ls=NaN;place(0);pose(0);
  return{at(t){if(t===lt&&LIT.sleep===ls)return;lt=t;ls=LIT.sleep;place(t);pose(t);},follow(t){lt=NaN;place(t);}};}
@@ -3840,12 +3895,13 @@ function cyMacroSpike(){const b=[0,1,2].map(i=>[Math.cos(i*2.094),0,Math.sin(i*2
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.computeVertexNormals();return g;}
 function cyMacroGeo(pos,idx){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();return g;}
 // Rows along z, back to front: [z, half width, back height over the side edge, belly depth under it, side edge
-// height, sideways shift]. A row of zero size closes an end; nc: faces across.
-function cyMacroShell(rows,nc,pw=.6){
+// height, sideways shift]. A row of zero size closes an end; nc: faces across. only: 1 the half over the side edge
+// alone, -1 the half under it.
+function cyMacroShell(rows,nc,pw=.6,only=0){
  const pos=[],idx=[],n=nc+1;
- for(const s of[1,-1])rows.forEach(([z,w,ht,hb,e,xo=0])=>{for(let k=0;k<n;k++){const u=k/nc*2-1,f=Math.pow(Math.max(0,1-u*u),pw);pos.push(xo+u*w,e+(s>0?ht:-hb)*f,z);}});
- const bt=rows.length*n;
- for(let j=0;j<rows.length-1;j++)for(let k=0;k<nc;k++){const a=j*n+k,b=a+1,c=a+n,d=c+1;idx.push(a,c,b,b,c,d,bt+a,bt+b,bt+c,bt+b,bt+d,bt+c);}
+ for(const s of only?[only]:[1,-1])rows.forEach(([z,w,ht,hb,e,xo=0])=>{for(let k=0;k<n;k++){const u=k/nc*2-1,f=Math.pow(Math.max(0,1-u*u),pw);pos.push(xo+u*w,e+(s>0?ht:-hb)*f,z);}});
+ const bt=only?0:rows.length*n;
+ for(let j=0;j<rows.length-1;j++)for(let k=0;k<nc;k++){const a=j*n+k,b=a+1,c=a+n,d=c+1;if(only>=0)idx.push(a,c,b,b,c,d);if(only<=0)idx.push(bt+a,bt+b,bt+c,bt+b,bt+d,bt+c);}
  return cyMacroGeo(pos,idx);}
 // surface height under x,z in the mesh's frame (it is not in the scene)
 const cyMacroRay=new T.Raycaster(),cyMacroDown=V(0,-1,0);
@@ -3990,7 +4046,8 @@ function cyCactus(g,C){
 // linear lookup in [x, value] points
 const cyMacroLin=(pts,x)=>{let i=0;while(i<pts.length-2&&x>pts[i+1][0])i++;const[a,u]=pts[i],[b,v]=pts[i+1];return lerp(u,v,clamp((x-a)/(b-a),0,1));};
 // The horned lizard in mm, facing +z, belly on y=0. Parts are built in their bone's frame: 0 body, 1 head (from the
-// neck), 2-5 legs (from shoulder or hip; 2 and 4 on +x), 6 tail (from its base).
+// neck), 2-5 legs (from shoulder or hip; 2 and 4 on +x), 6 tail (from its base), 7 lower jaw (in the head's frame;
+// it turns about hinge, at the back of the mouth).
 function cyLizardModel(){
  const parts=[],W=[[-27,0],[-25,4.6],[-21,9],[-15,13.6],[-8,16.6],[-1,17.4],[4,15.2],[8,11.5],[11,7.5],[12.5,0]],
   H=[[-27,0],[-25,2],[-21,4],[-15,6.2],[-8,7.6],[-1,8],[4,7.4],[8,6.4],[11,5],[12.5,0]],E=[[-27,2.4],[8,2.6],[12.5,3.4]];
@@ -4014,12 +4071,21 @@ function cyLizardModel(){
  const head=(c,x,y,z,i)=>{const e=cyMacroLin(HE,z),u=Math.abs(x)/Math.max(1,cyMacroLin(HW,z));
   const de=Math.hypot(Math.abs(x)-EY[0],y-EY[1],z-EY[2]);
   c.setHex(de<2.3?0xe8dcc0:y<e-.3?0xe2d2b2:Math.abs(y-e)<.5&&z>3?0x5a4232:de<4.2&&z<EY[2]&&y<EY[1]+.5?0x5e4434:z>11?0xd6b888:0xc69a68);c.multiplyScalar(1+.14*(hash3(i,5,9)-.5));};
- parts.push([cyMacroPaint(cyMacroShell([-1.5,-.5,.8,2.5,4,5,6.5,8,9.5,11,12.5,13.5,14.8].map(z=>[z,cyMacroLin(HW,z),cyMacroLin(HT,z),cyMacroLin(HB,z),cyMacroLin(HE,z)]),10,.35),head),1]);
+ // the head's top and throat, and the lower jaw from JZ, the back of the mouth
+ const HZ=[-1.5,-.5,.8,2.5,4,5,6.5,8,9.5,11,12.5,13.5,14.8],JZ=2.5,hr=z=>[z,cyMacroLin(HW,z),cyMacroLin(HT,z),cyMacroLin(HB,z),cyMacroLin(HE,z)];
+ parts.push([cyMacroPaint(cyMacroShell(HZ.map(hr),10,.35,1),head),1],[cyMacroPaint(cyMacroShell(HZ.filter(z=>z<=JZ).map(hr),10,.35,-1),head),1],
+  [cyMacroPaint(cyMacroShell(HZ.filter(z=>z>=JZ).map(hr),10,.35,-1),head),7]);
+ // inside the mouth, along the line of the lips: its pale roof on the head, its floor and tongue on the jaw
+ const lips=HZ.filter(z=>z>=JZ).map(z=>[cyMacroLin(HW,z),cyMacroLin(HE,z),z]),mouth=(up,hex,b)=>{const pos=[];
+  for(let i=0;i+1<lips.length;i++){const[w0,e0,z0]=lips[i],[w1,e1,z1]=lips[i+1],a=[-w0,e0,z0],c=[w0,e0,z0],d=[w1,e1,z1],f=[-w1,e1,z1];pos.push(...(up?[...a,...f,...d,...a,...d,...c]:[...a,...c,...d,...a,...d,...f]));}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.computeVertexNormals();parts.push([cyMacroTint(g,hex,20+b,.08),b]);};
+ mouth(false,0xc4978a,1);mouth(true,0xa86f64,7);
+ parts.push([cyMacroTint(new T.SphereGeometry(1,6,4).scale(1.8,.5,3.2).translate(0,cyMacroLin(HE,7.5)+.2,7.5),0x9a5550,14),7]);
  const horn=(a,b,r)=>{const l=a.distanceTo(b),c=new T.ConeGeometry(r,l,5,1);c.translate(0,l/2,0);cyMacroGrad(c,0xa07a50,0xf2e6cc,0,l);
   parts.push([c.applyMatrix4(new T.Matrix4().compose(a,new T.Quaternion().setFromUnitVectors(Y,b.clone().sub(a).normalize()),V(1,1,1))),1]);};
  for(const s of[-1,1]){
   for(const[a,b,r]of[[[2.4,3.6,1.2],[4.4,8.2,-7.4],1.35],[[5.6,3.3,1.8],[9.6,6.4,-4.6],1.1],[[7.6,2.7,2.6],[12.4,4.4,-2.4],.95],[[9.4,1.8,3.6],[13.8,2.4,.2],.8],[[7.4,3.4,7.6],[8.8,5,6],.5]])horn(V(s*a[0],a[1],a[2]),V(s*b[0],b[1],b[2]),r);
-  for(const[a,b]of[[[9.8,-.2,5.5],[12.4,-.7,4.4]],[[8.8,-.8,8.5],[11,-1.4,7.8]],[[6.8,-1.1,11.2],[8.6,-1.7,11]]])spike(V(s*a[0],a[1],a[2]),V(s*(b[0]-a[0]),b[1]-a[1],b[2]-a[2]),Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]),.5,0xa07a50,1);}
+  for(const[a,b]of[[[9.8,-.2,5.5],[12.4,-.7,4.4]],[[8.8,-.8,8.5],[11,-1.4,7.8]],[[6.8,-1.1,11.2],[8.6,-1.7,11]]])spike(V(s*a[0],a[1],a[2]),V(s*(b[0]-a[0]),b[1]-a[1],b[2]-a[2]),Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]),.5,0xa07a50,7);}
  const eyes=[-1,1].map(s=>[cyMacroTint(new T.IcosahedronGeometry(1.3,1).translate(s*EY[0],EY[1],EY[2]),0xffffff,3,.1),1]);
  const leg=(segs,toes,b)=>{const lp=[];
   for(const[a,c,r0,r1]of segs){lp.push([cyMacroTint(cyMacroSeg(V(...a),V(...c),r0,r1,5),0xbf9668,b),new T.Matrix4()]);}
@@ -4031,7 +4097,7 @@ function cyLizardModel(){
  const tail=(c,x,y,z,i)=>{c.setHex(y<-.2+(z+27)*.07-1.9?0xe2d4b6:((z+40)%5)<1.7?0x6c4e38:0xc99f6e);c.multiplyScalar(1+.14*(hash3(i,6,9)-.5));};
  parts.push([cyMacroPaint(cyMacroShell([[-27,0,0,0,-2.1,1.6],[-24,.9,.6,.5,-2,1.5],[-20,1.6,1,.7,-1.7,1.2],[-15,2.4,1.4,.9,-1.3,.6],[-10,3.2,1.8,1.1,-.8,0],[-5,4.1,2.2,1.3,-.4,-.3],[0,5,2.6,1.5,0,-.2],[3,4.8,2.4,1.4,0,0],[4,0,0,0,0,0]],6),tail),6]);
  for(const z of[-5,-10,-15])for(const s of[-1,1])spike(V(s*cyMacroLin([[-15,2.2],[-5,3.9]],z),cyMacroLin([[-15,-1.3],[-5,-.4]],z),z),V(s,.1,-.4),1.3,.5,0xb08c60,6);
- return{parts,eyes};}
+ return{parts,eyes,hinge:[cyMacroLin(HE,JZ),JZ]};}
 // The lizard (8 cm) basks near the cap's back edge, so the canyon shows behind its head. After sunset it climbs down
 // into the hollow under the cap's worn edge.
 function cyLizard(g,C){
@@ -4044,7 +4110,7 @@ function cyLizard(g,C){
  cyMacroRay.set(V(-.01,.812,lip-.02),cyMacroDown);const fy=cyMacroRay.intersectObject(probe,false)[0].point.y; // the hollow's floor
  const R=cyMacroRnd(29),st=[];for(let i=0;i<16;i++){const x=(R()-.5)*.36,z=lip+.03+R()*.08;if(Math.abs(x)>.06)st.push([x,z,R()<.7?.0015+.002*R():.004+.005*R()]);}
  wadd(g,joinGeo([[probe.geometry,new T.Matrix4()],[cyMacroStones(st,ty,8),new T.Matrix4()]]),C.rockM);
- const L=cyLizardModel(),M=[...Array(7)].map(()=>new T.Matrix4()),tm=new T.Matrix4();
+ const L=cyLizardModel(),M=[...Array(8)].map(()=>new T.Matrix4()),tm=new T.Matrix4(),[JY,JZ]=L.hinge;
  const lz=new T.Group();lz.rotation.order='YXZ';lz.scale.setScalar(.00105);g.add(lz);
  const body=cyMacroSkin(lz,L.parts,wm(0xffffff,{vertexColors:true,roughness:.8}),M),eyes=cyMacroSkin(lz,L.eyes,wm(0x1c140e,{roughness:.12}),M);
  // the way to bed, head first: [progress, x, y, z, turn, tilt] in g's frame
@@ -4052,15 +4118,27 @@ function cyLizard(g,C){
   [.78,-.008,fy,lip+.014,-Math.PI/2,0],[1,-.014,fy,lip-.027,-Math.PI/2,0]],D=[0];
 
  for(let i=1;i<K.length;i++)D.push(D[i-1]+Math.hypot(K[i][1]-K[i-1][1],K[i][2]-K[i-1][2],K[i][3]-K[i-1][3]));
+ // By day it turns and steps a little to one side, then the other, and back: [start in a DC s cycle, step to its own
+ // side (+x) from its basking spot, turn], each step DS s long. x, z: the step in g's frame; y: how much higher the
+ // rock is there; n: the strides it takes to get there.
+ const DC=23,DS=.9,sx=Math.cos(K[0][4]),sz=-Math.sin(K[0][4]),DM=[[2,.011,.32],[10,-.009,-.28],[17,0,0]].map(([s,sd,r],i,A)=>{
+  const[,pd,pr]=A[(i+A.length-1)%A.length],x=sd*sx,z=sd*sz;
+  return{s,x,z,r,y:ty(day.x+x,day.z+z)-K[0][2],n:1+Math.round(Math.abs(sd-pd)*1000/11+Math.abs(r-pr)*3)};});
+ const ds={},step=t=>{const v=((t%DC)+DC)%DC;let k=DM.length-1,f=1;for(let i=0;i<DM.length;i++)if(v>=DM[i].s){k=i;f=ease(cyWildRamp(v,DM[i].s,DM[i].s+DS));}
+  const a=DM[(k+DM.length-1)%DM.length],b=DM[k];
+  for(const q of'xyzr')ds[q]=lerp(a[q],b[q],f);ds.go=f*b.n*Math.PI*2;ds.m=cyWildArc(f);return ds;};
  g.updateMatrixWorld(true);
  const at=t=>{const u=sm((LIT.sleep-.03)/.25),w=1-u;let i=0;while(i<K.length-2&&u>K[i+1][0])i++;
-  const a=K[i],b=K[i+1],f=ease(clamp((u-a[0])/(b[0]-a[0]),0,1)),go=(D[i]+(D[i+1]-D[i])*f)*1000/11*Math.PI*2,m=sm(Math.min(u,1-u)*12);
-  lz.position.set(lerp(a[1],b[1],f),lerp(a[2],b[2],f),lerp(a[3],b[3],f));lz.rotation.set(lerp(a[5],b[5],f),lerp(a[4],b[4],f),0);
-  // by day: head turns and push-ups
-  const c=((t%13)+13)%13,c2=((t%17)+17)%17,pu=w*(cyWildArc(cyWildRamp(c2,11,11.45))+cyWildArc(cyWildRamp(c2,11.6,12.05)));
-  const hy=w*(.5*ease(cyWildRamp(c,1.5,1.9))-.85*ease(cyWildRamp(c,4.6,5.1))+.35*ease(cyWildRamp(c,8,8.4)))+.25*u,hp=w*(-.08*cyWildArc(cyWildRamp(c,4.6,7)))+.14*u;
+  const a=K[i],b=K[i+1],f=ease(clamp((u-a[0])/(b[0]-a[0]),0,1)),d=step(t),
+   go=(D[i]+(D[i+1]-D[i])*f)*1000/11*Math.PI*2+d.go,m=Math.max(sm(Math.min(u,1-u)*12),w*d.m);
+  lz.position.set(lerp(a[1],b[1],f)+w*d.x,lerp(a[2],b[2],f)+w*d.y,lerp(a[3],b[3],f)+w*d.z);lz.rotation.set(lerp(a[5],b[5],f),lerp(a[4],b[4],f)+w*d.r,0);
+  // by day: head turns, push-ups, and now and then it opens its mouth for a few seconds, its head raised a little
+  const c=((t%13)+13)%13,c2=((t%17)+17)%17,c3=((t%21)+21)%21,pu=w*(cyWildArc(cyWildRamp(c2,11,11.45))+cyWildArc(cyWildRamp(c2,11.6,12.05)));
+  const gape=w*ease(cyWildRamp(c3,6,6.35))*(1-ease(cyWildRamp(c3,9.2,9.6)));
+  const hy=w*(.5*ease(cyWildRamp(c,1.5,1.9))-.85*ease(cyWildRamp(c,4.6,5.1))+.35*ease(cyWildRamp(c,8,8.4)))+.25*u,hp=w*(-.08*cyWildArc(cyWildRamp(c,4.6,7)))-.12*gape+.14*u;
   M[0].copy(cyMacroTR(0,0,-15,-.16*pu)).multiply(tm.makeTranslation(0,0,15)).multiply(tm.makeScale(1,1+.03*Math.sin(t*(w?2.4:1.2)),1));
   M[1].copy(M[0]).multiply(cyMacroTR(0,5.4,9.5,hp,hy,.06*w*Math.sin(t*.7)));
+  M[7].copy(M[1]).multiply(cyMacroTR(0,JY,JZ,.28*gape)).multiply(tm.makeTranslation(0,-JY,-JZ));
   for(let k=0;k<4;k++){const sx=k%2?-1:1,fr=k<2,ph=go+(k===0||k===3?0:Math.PI),sw=.45*m*Math.sin(ph)-u*(fr?.35:.55),lf=.4*m*Math.max(0,Math.cos(ph))-(fr?.55*pu:0)-.08*u;
    M[2+k].copy(M[0]).multiply(cyMacroTR(sx*(fr?12:10.5),3,fr?4.5:-15,0,-sx*sw,sx*lf));}
   M[6].copy(M[0]).multiply(cyMacroTR(0,2.6,-25,0,.12*m*Math.sin(go)+.25*u,0));
