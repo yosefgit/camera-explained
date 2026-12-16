@@ -69,6 +69,41 @@ button:focus-visible,input:focus-visible,.display:focus-visible{outline:2px soli
 .srow>label{cursor:pointer}
 .srow small{grid-column:1;color:var(--mut);font-size:14px;line-height:1.35;margin-top:2px}
 .srow .seg{grid-column:1/-1;justify-self:start;margin-top:8px}
+/* The versions window (see VERSIONS): the days down the left, each with its versions, and the chosen version on the
+   right. It opens over Settings, which already dims the page. Below 620px the list takes the whole width and the
+   chosen version opens under its row: the script uses the same width. */
+.vers{width:min(720px,calc(100vw - 24px))}
+.vers::backdrop{background:rgb(0 0 0/.2)}
+.vhint{margin:0 40px 12px 0;color:var(--mut);font-size:14px;line-height:1.35}
+.vbody{display:grid;grid-template-columns:272px 1fr;gap:24px;padding-top:4px;border-top:1px solid var(--line)}
+.vlist{list-style:none;margin:0;padding:0 6px 8px 0;max-height:calc(100svh - 170px);overflow:auto}
+.vday{display:grid;grid-template-columns:50px 1fr;align-items:start;padding:3px 0}
+.vday+.vday{border-top:1px solid var(--line)}
+.vdate{margin:0;padding-top:7px;font:500 13px/1.2 Barlow,system-ui,sans-serif;letter-spacing:0;color:var(--mut)}
+.vrows{list-style:none;margin:0;padding:0}
+.vrow{display:flex;align-items:center;gap:10px;width:100%;min-height:30px;padding:0 10px 0 4px;border:0;border-radius:8px;
+ background:none;font-size:14px;font-weight:500;text-align:left}
+.vrow:hover{background:var(--chip)}
+.vrow[aria-expanded=true]{background:var(--chip);font-weight:700}
+.vno{flex:none;min-width:36px;padding:3px 0;border:1px solid var(--line);border-radius:6px;font-size:12px;line-height:1;
+ font-variant-numeric:tabular-nums;text-align:center;color:var(--mut)}
+.vrow[aria-expanded=true] .vno{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.vside{padding-top:12px}
+.vdet h3{margin:0 0 4px}
+.vmeta{margin:0 0 10px;color:var(--mut);font-size:14px}
+.vtxt{margin:0 0 18px;line-height:1.45}
+.vopen{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border:1px solid var(--line);
+ border-radius:999px;background:var(--chip);color:var(--ink);font:600 15px/1.1 Barlow,system-ui,sans-serif;text-decoration:none}
+.vopen:hover{border-color:var(--mut)}
+.vopen:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.vnow{margin:0;color:var(--mut);font-style:italic}
+@media (max-width:620px){
+ .vbody{grid-template-columns:1fr;gap:0}
+ .vlist{max-height:none;overflow:visible;padding-right:0}
+ .vside{display:none}
+ .vrow{min-height:40px}
+ .vrows .vdet{padding:8px 4px 14px 50px}
+}
 /* a switch: the knob is a dot drawn in the background, so it can slide */
 .sw{--k:var(--mut);grid-row:1/span 2;grid-column:2;appearance:none;width:44px;height:26px;margin:0;border-radius:13px;cursor:pointer;background:radial-gradient(circle,var(--k) 0 8px,transparent 8.5px) no-repeat 0 50%/26px 26px;background-color:var(--line);box-shadow:inset 0 0 0 1px var(--mut);transition:background-position .15s,background-color .15s}
 .sw:checked{--k:var(--bg);background-color:var(--ink);background-position:18px 50%;box-shadow:none}
@@ -307,7 +342,8 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
 @media (max-height:640px){.camback{position:static;margin:0;padding:0;border:0}} /* too short to keep it in view and still scroll the rest */
 /* The photo guide (6a-guide.js): a book over the 3D view, with the world showing all round it. The pages are paper in
    both themes, as the studio round the world stays light. The script sets the book's size (--bw, --bh) and the text
-   size (--fs) from the room there is; .one shows one page at a time. */
+   size (--fs) from the room there is; .one shows one page at a time. The book's own classes start with b (.bshot,
+   .bstrip): .shot and .strip are the photo strip in the panel. */
 .tcol{flex:none;display:flex;flex-direction:column;gap:8px}
 .bookB{display:grid;place-items:center;width:44px;padding:0;background:var(--panel)}
 .bookB[aria-expanded=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
@@ -521,6 +557,14 @@ input[type=range]:active::-webkit-slider-thumb{border-color:var(--red)}
   <div class="srow"><label for="pTips">Tips on buttons</label><input class="sw" type="checkbox" role="switch" id="pTips" aria-describedby="pTipsH"><small id="pTipsH">A short note about a button when you point at it, hold it, or reach it with the Tab key.</small></div>
   <div class="srow"><span id="thL">Theme</span><div class="seg" role="group" aria-labelledby="thL"><button type="button" data-th="auto" aria-pressed="true">Automatic</button><button type="button" data-th="light" aria-pressed="false">Light</button><button type="button" data-th="dark" aria-pressed="false">Dark</button></div></div>
   <div class="srow szrow"><span id="szL">Size of text and buttons</span><small id="szH">Smaller sizes leave more room for the 3D view.</small><div class="seg" role="group" aria-labelledby="szL" aria-describedby="szH"><button type="button" data-sz="80" aria-pressed="false">80%</button><button type="button" data-sz="90" aria-pressed="false">90%</button><button type="button" data-sz="100" aria-pressed="true">100%</button></div></div>
+  <div class="srow" id="verRow" hidden><span id="verN"></span><button type="button" id="verB" aria-haspopup="dialog">What's new</button><small id="verH"></small></div>
+ </div>
+</dialog>
+<dialog class="sets vers" id="vers" aria-labelledby="versT">
+ <div class="setin">
+  <h2 id="versT">What's new</h2><button class="cx" id="versX" type="button" aria-label="Close what's new"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  <p class="vhint">Pick a version to see what changed. An older version opens in a new tab.</p>
+  <div class="vbody"><ol class="vlist" id="verL" aria-label="Versions, newest first"></ol><div class="vside" id="verS"><div class="vdet" id="verD" aria-live="polite"></div></div></div>
  </div>
 </dialog>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
@@ -536,6 +580,9 @@ if(!T||!T.OrbitControls) fail('The 3D library did not load. Check the connection
 else afterPaint(()=>{try{main();}catch(e){console.error(e);fail('This browser could not start the 3D view. It needs WebGL.');}});
 
 function main(){
+// DEV is on in the dev build: the preview copy and the --debug copy, which build.sh writes with it on. index.html, the
+// page that is published, has it off. A feature that is not ready for the public site shows only when it is on.
+const DEV=false;
 // Page settings, apart from the camera's settings in S, kept in this browser between visits (see applyPrefs).
 // fly: a lens or body change flies the view to the camera. less: less motion, or null to follow the device setting.
 // slow: the steps of a photo take their time. tips: button tips. theme: 'auto', 'light' or 'dark'.
@@ -710,6 +757,80 @@ function drawInfo(){
  g.fillText('['+Math.max(0,999-photos.length)+']',402,300);
  infoTex.needsUpdate=true;
 }
+
+/* ---------- versions ---------- */
+// Every published version, newest first. v: its number. d: the day it was published. n: a short title for the list.
+// t: what changed, in one or two short sentences for the people who use the page. A push to main that changes what
+// they see adds an entry at the top, with the next number. pub: the commit a version was published from, for the
+// versions published before the site kept a copy of each one; the publish workflow takes their page from the public
+// repository's history. The workflow reads this list with a pattern (.github/archive.py), so keep each entry on one
+// line, its fields in this order.
+const VERSIONS=[
+ {v:17,d:'2026-12-16',pub:'ebed1ad',n:'Deep tunnels',t:'Cars drive into deep, dark tunnels. The hawk wanders and hovers, and the lizard opens its mouth.'},
+ {v:16,d:'2026-12-16',pub:'63738ad',n:'Canyon road',t:'A second world, Canyon road, and a shelf to change worlds: zoom far out, or press Worlds.'},
+ {v:15,d:'2026-12-15',pub:'4d2cabc',n:'Faster drawing',t:'Faster drawing: the still parts of the models are joined.'},
+ {v:14,d:'2026-12-15',pub:'91fdfd4',n:'Sailboat and page curl',t:'A new classic sailboat. The pages of the guide curl as they turn.'},
+ {v:13,d:'2026-12-14',pub:'0dfac35',n:'Steam train',t:'A new classic steam train.'},
+ {v:12,d:'2026-12-14',pub:'0fdc013',n:'Photo guide-book',t:'A photo guide-book, with example photos taken in the little world.'},
+ {v:11,d:'2026-12-14',pub:'8533357',n:'Light trails',t:'Light trails in long exposures, and a firefly meadow. A size setting, and a mode dial that turns.'},
+ {v:10,d:'2026-12-11',pub:'c6953bd',n:'Zoom with the wheel',t:'Zoom the lens with the wheel over the world. The light rays keep up with the camera.'},
+ {v:9,d:'2026-12-10',pub:'c86662d',n:'Shooting modes',t:'The P, A, S and M shooting modes.'},
+ {v:8,d:'2026-12-10',pub:'b1e7c6d',n:'Settings',t:'A Settings dialog. The view stays where it is when you change the lens or the body.'},
+ {v:7,d:'2026-12-10',pub:'634d654',n:'Faster start',t:'The page shows at once and starts faster.'},
+ {v:6,d:'2026-12-10',pub:'8721693',n:'Phones and keyboards',t:'Works on a phone and with the keyboard. Clearer names, a sliding row of parts and an easier photo viewer.'},
+ {v:5,d:'2026-12-08',pub:'e376b7d',n:'Tips on buttons',t:'Short tips on the buttons, icons drawn from the 3D model, and more life in the world.'},
+ {v:4,d:'2026-12-08',pub:'18c1d0c',n:'Move the tripod',t:'Move the tripod to any open spot.'},
+ {v:3,d:'2026-12-08',pub:'ca519f9',n:'Wild flowers',t:'Wild flowers in the meadow. A click aims at the exact spot.'},
+ {v:2,d:'2026-12-07',pub:'70fdba5',n:'Move with W A S D',t:'A richer world, and W A S D to move the view.'},
+ {v:1,d:'2026-12-07',pub:'17f0ac1',n:'The first page',t:'The first page: a DSLR and a mirrorless camera to open, the path of the light, and a little world to photograph.'},
+];
+// In the dev build (DEV), Settings ends with the version on show and a button that opens the versions window. The
+// window lists the versions by day and shows the chosen one: on the right, or under its row on a narrow screen. The
+// site keeps a copy of each version in v/<number>/, so a page in one of those folders reaches the others two folders
+// up. The list itself is kept up to date in every build, because the publish workflow reads it.
+if(DEV){const up=/\/v\/\d+\/(index\.html)?$/.test(location.pathname)?'../../':'',
+  MON='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '),
+  dm=d=>+d.slice(8)+' '+MON[d.slice(5,7)-1],day=d=>dm(d)+' '+d.slice(0,4),
+  // the days in the list leave out the year when it is the newest version's year
+  dayL=d=>d.slice(0,4)===VERSIONS[0].d.slice(0,4)?dm(d):day(d),
+  el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;},
+  vers=$('#vers'),side=$('#verS'),det=$('#verD'),
+  narrow=matchMedia('(max-width:620px)'); // the width where the CSS turns the window into one column
+ let cur=0;
+ $('#verRow').hidden=false;
+ $('#verN').textContent='Version '+VERSIONS[0].v;
+ $('#verH').textContent='Published '+day(VERSIONS[0].d)+'.';
+ const rows=VERSIONS.map((e,i)=>{const b=el('button','vrow');b.type='button';b.setAttribute('aria-controls','verD');
+  b.append(el('span','vno','v'+e.v),el('span','',e.n));b.onclick=()=>pick(i);return b;});
+ const days=[];
+ VERSIONS.forEach((e,i)=>{if(days.at(-1)?.d!==e.d)days.push({d:e.d,rows:[]});days.at(-1).rows.push(rows[i]);});
+ $('#verL').replaceChildren(...days.map(g=>{const li=el('li','vday'),ul=el('ul','vrows');
+  ul.append(...g.rows.map(b=>{const r=el('li');r.append(b);return r;}));li.append(el('h3','vdate',dayL(g.d)),ul);return li;}));
+ // the chosen version goes on the right, or under its row on a narrow screen
+ const place=()=>(narrow.matches?rows[cur].parentNode:side).append(det);
+ narrow.addEventListener('change',place);
+ function pick(i){const e=VERSIONS[i];cur=i;
+  rows.forEach((b,k)=>b.setAttribute('aria-expanded',k===i));
+  det.replaceChildren(el('h3','',e.n),el('p','vmeta','Version '+e.v+' · '+day(e.d)),el('p','vtxt',e.t));
+  if(i){const a=el('a','vopen','Open version '+e.v);a.href=up+'v/'+e.v+'/';a.target='_blank';a.rel='noopener';
+   a.insertAdjacentHTML('beforeend','<span class="vh"> in a new tab</span><svg width="14" height="14" viewBox="0 0 14 14" '
+    +'aria-hidden="true"><path d="M5 2h7v7M12 2L3 11" stroke="currentColor" stroke-width="2" fill="none" '
+    +'stroke-linecap="round" stroke-linejoin="round"/></svg>');
+   det.append(a);}
+  else det.append(el('p','vnow','This is the version you are looking at.'));
+  place();}
+ // Up and Down move to the next version and choose it, Home and End go to the newest and the oldest
+ $('#verL').addEventListener('keydown',e=>{const f=Math.max(0,rows.indexOf(document.activeElement)),
+   i={ArrowUp:f-1,ArrowDown:f+1,Home:0,End:rows.length-1}[e.key];
+  if(i==null||i<0||i>=rows.length)return;
+  e.preventDefault();pick(i);rows[i].focus();});
+ $('#verB').onclick=()=>{pick(0);vers.showModal();rows[0].focus();};
+ $('#versX').onclick=()=>vers.close();
+ // a click on the dimmed page closes it, unless the press started inside it
+ let down=false;
+ vers.addEventListener('pointerdown',e=>{down=e.target===vers;});
+ vers.addEventListener('click',e=>{if(e.target===vers&&down)vers.close();});
+ vers.addEventListener('close',()=>$('#verB').focus({preventScroll:true}));}
 
 /* ---------- geometry helpers ---------- */
 const std=(c,o)=>new T.MeshStandardMaterial(Object.assign({color:c,roughness:.6,metalness:0},o||{}));
@@ -976,7 +1097,8 @@ const FEET=[0,1,2].map(i=>{const a=i/3*Math.PI*2+Math.PI/6;return V(Math.cos(a)*
 /* ---------- the worlds: the kit every world is built with ---------- */
 // Each world is a package. WORLDS holds the definitions, in shelf order: {id, name, build(pk), guide (its chapters of
 // the photo guide)}. buildWorld(def) makes a package, showWorld(pk) puts it in the scene, and dropWorld(pk) frees it.
-// WORLD is the package on show. BW is the package being built: lamp(), grp() and water() add to it.
+// WORLD is the package on show; it is not called W, a common local name for a width. BW is the package being built:
+// lamp(), grp() and water() add to it.
 // A package holds:
 //  root: the world (layer 0, what the DSLR photographs). back: its far backdrop (layer 2: only the DSLR sees it, so
 //   photos have a horizon). R: its radius in metres.
@@ -4690,8 +4812,9 @@ function zoomShow(x,y){
  if(fresh){zoomA=-zk()*ZARC;dial.style.transform=`rotate(${zoomA}deg)`;} // a ring that shows again starts where the lens is
  zoomI.classList.add('on');zoomPlace(x,y);
 }
-// Turns the ring toward the lens's focal length. It glides, but stays within 8° (less than a wheel notch) of it, so
-// a fast scroll does not leave it trailing behind.
+// Turns the ring toward the lens's focal length, from the frame loop: a CSS transition would start again on every
+// wheel step. It glides, but stays within 8° (less than a wheel notch) of it, so a fast scroll does not leave it
+// trailing behind.
 function zoomTurn(dt){
  const t=-zk()*ZARC,a=RM?t:t+clamp(zoomA-t,-8,8)*Math.exp(-dt/.04);
  if(Math.abs(a-zoomA)<.01)return;zoomA=a;zoomI.querySelector('.zc-turn').style.transform=`rotate(${a.toFixed(2)}deg)`;
