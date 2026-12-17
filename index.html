@@ -766,6 +766,7 @@ function drawInfo(){
 // repository's history. The workflow reads this list with a pattern (.github/archive.py), so keep each entry on one
 // line, its fields in this order.
 const VERSIONS=[
+ {v:18,d:'2026-12-17',n:'New canyon animals',t:'New models of the coyote, the hawk, the horned lizard and the scorpion in Canyon road.'},
  {v:17,d:'2026-12-16',pub:'ebed1ad',n:'Deep tunnels',t:'Cars drive into deep, dark tunnels. The hawk wanders and hovers, and the lizard opens its mouth.'},
  {v:16,d:'2026-12-16',pub:'63738ad',n:'Canyon road',t:'A second world, Canyon road, and a shelf to change worlds: zoom far out, or press Worlds.'},
  {v:15,d:'2026-12-15',pub:'4d2cabc',n:'Faster drawing',t:'Faster drawing: the still parts of the models are joined.'},
@@ -1277,6 +1278,241 @@ function dropWorld(pk){
  gs.forEach(g=>g.dispose());ms.forEach(m=>m.dispose());ts.forEach(t=>t.dispose());}
 // poses the world on show for world time t
 function setWorld(t){WORLD.set(t);}
+
+/* ---------- the model kit: what the animals are built with ---------- */
+// An animal is one mesh of parts, posed on the CPU by a small skeleton (kitRig): one draw call, no skinning shader,
+// every pose from world time alone. Limbs reach their targets with a two-bone solver (kitReach).
+const KIT_T=Array.from({length:7},()=>V()),KIT_Q=new T.Quaternion(),KIT_E=new T.Euler(),KIT_Z=V(0,0,1),
+ kitRamp=(u,a,b)=>clamp((u-a)/(b-a),0,1),kitArc=v=>Math.sin(Math.PI*clamp(v,0,1));
+// colours each face f(centre, normal), varied by jit; returns g non-indexed
+function kitPaint(g,f,jit=.1,seed=1){
+ g=g.index?g.toNonIndexed():g;const p=g.attributes.position,c=new Float32Array(p.count*3),[a,b,e,m,n]=KIT_T,col=new T.Color();
+ for(let i=0;i<p.count;i+=3){a.fromBufferAttribute(p,i);b.fromBufferAttribute(p,i+1);e.fromBufferAttribute(p,i+2);
+  m.copy(a).add(b).add(e).multiplyScalar(1/3);n.subVectors(b,a).cross(e.sub(a)).normalize();
+  col.setHex(f(m,n)).multiplyScalar(1+jit*(hash3(i,seed,7)-.5));for(let q=0;q<3;q++)c.set([col.r,col.g,col.b],(i+q)*3);}
+ g.setAttribute('color',new T.BufferAttribute(c,3));if(!g.attributes.normal)g.computeVertexNormals();return g;}
+// The two levels a model is built at, from one description (see MODELS.md): low uses the description's own corners;
+// mid refines it once (kitRefine), so it keeps the low silhouette with about four times the faces.
+const KIT_LV={low:{k:1},mid:{k:2}};
+// the point halfway between b and c on a smooth curve through a, b, c and d (the four-point rule of Catmull-Rom)
+const kitHalf=(a,b,c,d)=>V().addScaledVector(b,9/16).addScaledVector(c,9/16).addScaledVector(a,-1/16).addScaledVector(d,-1/16);
+// Rings refined once: a new corner between each pair of corners (each ring is closed) and a new ring between each pair
+// of rings. Past the first and the last ring the curve runs straight on.
+function kitRefine(rings){
+ const n=rings[0].length,K=rings.length,R=rings.map(r=>r.flatMap((p,i)=>[p,kitHalf(r[(i+n-1)%n],p,r[(i+1)%n],r[(i+2)%n])])),
+  at=k=>k<0?R[0].map((p,i)=>p.clone().multiplyScalar(2).sub(R[Math.min(1,K-1)][i])):k>=K?R[K-1].map((p,i)=>p.clone().multiplyScalar(2).sub(R[Math.max(0,K-2)][i])):R[k],out=[];
+ for(let k=0;k<K;k++){out.push(R[k]);if(k+1<K)out.push(R[k].map((p,i)=>kitHalf(at(k-1)[i],p,R[k+1][i],at(k+2)[i])));}
+ return out;}
+// A capped tube through rings of equal length; faces turn away from the rings' middle, so rings may run either way.
+// col(k,i,m,n) colours the strip from ring k along edge i (k -1 and the last index: the caps), so bands follow the
+// rings; m is the face's centre and n its outward normal. lv 'mid' refines the rings first (kitRefine); col still gets
+// the low ring and edge that a face comes from, and the centre and normal of that low face, so colour patches follow
+// the low facets at both levels and their edges stay clean. userData: ring, the ring of each vertex counted in low rings (a ring
+// that the refining adds lies halfway: k+.5), for kitBind; ids, the point of the rings each vertex is (vertices of
+// one point share it); flat, true: the three vertices of a face share its normal. kitRig uses ids and flat to pose
+// each point and each face once. Code that reorders the vertices must reorder ring and ids too, in new arrays:
+// three's clone shares userData.
+function kitLoft(rings,col,jit=.08,seed=1,lv='low'){
+ const r2=KIT_LV[lv].k,R=r2>1?kitRefine(rings):rings,pos=[],cs=[],rg=[],ids=[],n=R[0].length,mid=R.map(r=>r.reduce((s,p)=>s.add(p),V()).multiplyScalar(1/n)),u=V(),w=V(),c=V(),m=V(),cc=new T.Color();
+ // at mid: the centre (lm) and outward normal (ln) of low face k, i (k -1 and the last low ring: the caps)
+ const n0=rings[0].length,K0=rings.length,lmid=rings.map(r=>r.reduce((s,p)=>s.add(p),V()).multiplyScalar(1/n0)),lm=V(),ln=V(),e1=V(),e2=V(),lo=V(),
+  low=(k,i)=>{const j=(i+1)%n0;
+   if(k<0||k>=K0-1){const q=k<0?0:K0-1,r=rings[q];lm.copy(lmid[q]).add(r[i]).add(r[j]).multiplyScalar(1/3);ln.crossVectors(e1.subVectors(r[i],lmid[q]),e2.subVectors(r[j],lmid[q]));lo.copy(lmid[k<0?Math.min(1,K0-1):Math.max(0,K0-2)]);}
+   else{const a=rings[k][i],b=rings[k][j],d=rings[k+1][i],f=rings[k+1][j];lm.copy(a).add(b).add(d).add(f).multiplyScalar(.25);ln.crossVectors(e1.subVectors(f,a),e2.subVectors(b,d));lo.copy(lmid[k]).add(lmid[k+1]).multiplyScalar(.5);}
+   if(ln.dot(e1.subVectors(lm,lo))<0)ln.negate();ln.normalize();};
+ const tri=(a,b,d,o,k,i,ra,rb,rd,ia,ib,id)=>{u.subVectors(b,a);w.subVectors(d,a);m.copy(a).add(b).add(d).multiplyScalar(1/3);c.copy(m).sub(o);
+  u.cross(w);if(u.dot(c)<0){[b,d]=[d,b];[rb,rd]=[rd,rb];[ib,id]=[id,ib];u.negate();}pos.push(a.x,a.y,a.z,b.x,b.y,b.z,d.x,d.y,d.z);rg.push(ra/r2,rb/r2,rd/r2);ids.push(ia,ib,id);
+  if(col){const kl=k<0?k:Math.floor(k/r2),il=Math.floor(i/r2);if(r2>1)low(kl,il);
+   cc.setHex(col(kl,il,r2>1?lm:m,r2>1?ln:u.normalize())).multiplyScalar(1+jit*(hash3(pos.length,seed,5)-.5));for(let q=0;q<3;q++)cs.push(cc.r,cc.g,cc.b);}};
+ for(let k=0;k+1<R.length;k++){const A=R[k],B=R[k+1],o=mid[k].clone().add(mid[k+1]).multiplyScalar(.5);
+  for(let i=0;i<n;i++){const j=(i+1)%n;tri(A[i],A[j],B[i],o,k,i,k,k,k+1,k*n+i,k*n+j,k*n+n+i);tri(A[j],B[j],B[i],o,k,i,k,k+1,k+1,k*n+j,k*n+n+j,k*n+n+i);}}
+ [[0,1,-1],[R.length-1,R.length-2,R.length-1]].forEach(([k,q,kk],e)=>{for(let i=0;i<n;i++)tri(mid[k],R[k][i],R[k][(i+1)%n],mid[q],kk,i,k,k,k,R.length*n+e,k*n+i,k*n+(i+1)%n);});
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));if(col)g.setAttribute('color',new T.Float32BufferAttribute(cs,3));
+ g.computeVertexNormals();Object.assign(g.userData,{ring:Float32Array.from(rg),ids:Int32Array.from(ids),flat:true});return g;}
+// radius r0 at a, r1 at b (0: a cone); open: no end caps
+function kitRod(a,b,r0,r1=r0,n=6,open){const g=new T.CylinderGeometry(r1,r0,a.distanceTo(b),n,1,open);
+ g.applyQuaternion(KIT_Q.setFromUnitVectors(Y,V().subVectors(b,a).normalize()));return g.translate((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2);}
+// parts: [bone, coloured geometry, matrix in the bone's frame or none]. pose(M) moves vertices by M[bone] (bone frame
+// to mesh); normals only set the shadow bias, as flat shading makes its own. The bounding sphere stays fixed, big
+// enough for every pose, so culling and picking need no update: sphere, or the first pose's with room for the limbs.
+// rest[b] is bone b's matrix in the model's rest pose. A part [bone, geometry, matrix, true] is placed by its matrix in
+// the rest pose, not in the bone's frame. A blended part [skin, geometry] lies in the rest pose. skin(i) gives its
+// vertex i (in joinGeo's order) as [b0, b1, w]: the vertex follows bone b0 with weight w and b1 with 1-w. So a body
+// bends at a joint without a seam. kitBind makes skin functions.
+// When no bone moved since the last pose, pose does no work. A rig with blended parts poses each point once: the
+// vertices of a loft that share a point (userData.ids) share it. It poses each normal once too: a flat face's three
+// vertices (userData.flat) share one, and so do the vertices at a point of a blended loft. It poses only the points
+// whose bones moved, then copies them to the vertices. A rig of rigid parts only poses each vertex straight from its
+// bone. Returns {mesh, geo, points (how many points it poses), slots (each point's bones b0 and b1, its weight w, and
+// its posed place in out), vb() (a new array of each vertex's main bone: b0 where w is at least .5, else b1), pose(M)}.
+function kitRig(parent,parts,mat,sphere,rest){
+ if(!rest&&parts.some(([b,,,r])=>typeof b==='function'||r))throw new Error('kitRig: a blended part, or a part placed in the rest pose, needs the rest pose');
+ const inv=rest&&rest.map(m=>m.clone().invert()),fn=b=>typeof b==='function',
+  geo=joinGeo(parts.map(([b,g,m,r])=>[g,fn(b)?new T.Matrix4():r?inv[b].clone().multiply(m):m||new T.Matrix4()])),
+  pa=geo.attributes.position,na=geo.attributes.normal,n=pa.count,p=pa.array,q=na.array;
+ let nb=0,slots,move,vb;
+ if(!parts.some(([b])=>fn(b))){
+  // Rigid parts only: each vertex straight from its bone. (Slots would cost more here: these parts share few points.)
+  const base=p.slice(),bn=q.slice(),bone=new Uint8Array(n);
+  let k=0;for(const[b,g]of parts){const c=g.index?g.index.count:g.attributes.position.count;bone.fill(b,k,k+c);k+=c;nb=Math.max(nb,b+1);}
+  slots={b0:bone,b1:bone,w:new Float32Array(n).fill(1),out:p};vb=()=>bone.slice();
+  move=M=>{for(let i=0,j=0;i<n;i++,j+=3){const e=M[bone[i]].elements,x=base[j],y=base[j+1],z=base[j+2],a=bn[j],b=bn[j+1],c=bn[j+2];
+   p[j]=e[0]*x+e[4]*y+e[8]*z+e[12];p[j+1]=e[1]*x+e[5]*y+e[9]*z+e[13];p[j+2]=e[2]*x+e[6]*y+e[10]*z+e[14];
+   q[j]=e[0]*a+e[4]*b+e[8]*c;q[j+1]=e[1]*a+e[5]*b+e[9]*c;q[j+2]=e[2]*a+e[6]*b+e[10]*c;}};
+ }else{
+  // Slots: P holds the points, N the normals. A slot is a point or normal in the frames of its bones b0 and b1 (made
+  // from its place in the rest pose), its weight w, and its posed value (out). pid, nid: each vertex's slots.
+  const pid=new Int32Array(n),nid=new Int32Array(n),P={b0:[],b1:[],w:[],v:[]},N={b0:[],b1:[],w:[],v:[]},v=V(),
+   slot=(S,b0,b1,w,j,arr,dir)=>{S.b0.push(b0);S.b1.push(b1);S.w.push(w);
+    for(const b of[b0,b1]){v.fromArray(arr,j);dir?v.transformDirection(inv[b]):v.applyMatrix4(inv[b]);S.v.push(v.x,v.y,v.z);}return S.b0.length-1;},
+   keep=(S,b0,j,arr)=>{S.b0.push(b0);S.b1.push(b0);S.w.push(1);S.v.push(arr[j],arr[j+1],arr[j+2],0,0,0);return S.b0.length-1;}; // a rigid part is in its bone's frame already
+  let k=0;
+  for(const[b,g]of parts){const c=g.index?g.index.count:g.attributes.position.count,ids=!g.index&&g.userData.ids,flat=!g.index&&g.userData.flat,
+    bl=fn(b),k0=k;
+   // seen, seenN: the point and normal slot of each point id so far (-1: none); ids are small whole numbers
+   let np=0;if(ids)for(let i=0;i<c;i++)if(ids[i]>=np)np=ids[i]+1;
+   const seen=ids&&new Int32Array(np).fill(-1),seenN=ids&&new Int32Array(np).fill(-1);
+   // A blended loft's normals are smooth, one for each point, as the faces round it bend each their own way.
+   let sn=null;if(bl&&ids){sn=new Float64Array(3*np);for(let i=0;i<c;i++){const j=3*(k0+i),a=3*ids[i];sn[a]+=q[j];sn[a+1]+=q[j+1];sn[a+2]+=q[j+2];}
+    for(let a=0;a<3*np;a+=3){const l=Math.hypot(sn[a],sn[a+1],sn[a+2])||1;sn[a]/=l;sn[a+1]/=l;sn[a+2]/=l;}
+    for(let i=0;i<c;i++){const j=3*(k0+i),a=3*ids[i];q[j]=sn[a];q[j+1]=sn[a+1];q[j+2]=sn[a+2];}}
+   for(let i=0;i<c;i++,k++){const[b0,b1,w]=bl?b(i):[b,b,1],j=3*k;nb=Math.max(nb,b0+1,b1+1);
+    if(ids&&seen[ids[i]]>=0)pid[k]=seen[ids[i]];else{pid[k]=bl?slot(P,b0,b1,w,j,p,0):keep(P,b0,j,p);if(ids)seen[ids[i]]=pid[k];}
+    if(sn){if(seenN[ids[i]]>=0)nid[k]=seenN[ids[i]];else nid[k]=seenN[ids[i]]=slot(N,b0,b1,w,j,q,1);}
+    else if(flat&&i%3)nid[k]=nid[k-1];else nid[k]=bl?slot(N,b0,b1,w,j,q,1):keep(N,b0,j,q);}}
+  const pack=S=>({b0:Uint8Array.from(S.b0),b1:Uint8Array.from(S.b1),w:Float32Array.from(S.w),v:Float32Array.from(S.v),out:new Float32Array(3*S.b0.length)}),
+   PP=pack(P),NN=pack(N);
+  slots=PP;vb=()=>Uint8Array.from(pid,s=>PP.w[s]>=.5?PP.b0[s]:PP.b1[s]);
+  // poses the slots of S whose bones moved; t 0: normals, which do not move with the bone's place
+  const run=(S,M,t)=>{const{b0,b1,w,v:x,out}=S;
+   for(let s=0,m=b0.length;s<m;s++){const k0=w[s];if(!ch[b0[s]]&&(k0===1||!ch[b1[s]]))continue;
+    const e=M[b0[s]].elements,j=6*s,X=x[j],Y0=x[j+1],Z0=x[j+2];
+    let px=e[0]*X+e[4]*Y0+e[8]*Z0+t*e[12],py=e[1]*X+e[5]*Y0+e[9]*Z0+t*e[13],pz=e[2]*X+e[6]*Y0+e[10]*Z0+t*e[14];
+    if(k0<1){const f=M[b1[s]].elements,A=x[j+3],B=x[j+4],C=x[j+5],k1=1-k0;
+     px=k0*px+k1*(f[0]*A+f[4]*B+f[8]*C+t*f[12]);py=k0*py+k1*(f[1]*A+f[5]*B+f[9]*C+t*f[13]);pz=k0*pz+k1*(f[2]*A+f[6]*B+f[10]*C+t*f[14]);}
+    out[3*s]=px;out[3*s+1]=py;out[3*s+2]=pz;}};
+  move=M=>{run(PP,M,1);run(NN,M,0);const po=PP.out,no=NN.out;
+   for(let i=0,j=0;i<n;i++,j+=3){const a=3*pid[i],c=3*nid[i];p[j]=po[a];p[j+1]=po[a+1];p[j+2]=po[a+2];q[j]=no[c];q[j+1]=no[c+1];q[j+2]=no[c+2];}};
+ }
+ if(sphere)geo.boundingSphere=sphere;
+ const last=new Float64Array(16*nb).fill(NaN),ch=new Uint8Array(nb);
+ return{mesh:wadd(parent,geo,mat),geo,points:slots.b0.length,slots,vb,pose(M){
+  let any=0;for(let b=0;b<nb;b++){const e=M[b].elements;let d=0;for(let i=0;i<16;i++)if(last[16*b+i]!==e[i]){last[16*b+i]=e[i];d=1;}ch[b]=d;any|=d;}
+  if(!any)return;move(M);
+  pa.needsUpdate=na.needsUpdate=true;if(!sphere){geo.computeBoundingSphere();geo.boundingSphere.radius*=1.5;sphere=1;}}};}
+// M: a bone at x,y,z in the frame par (or none), turned by rx,ry,rz in order o
+function kitBone(M,par,x,y,z,rx,ry,rz,o){M.makeRotationFromEuler(KIT_E.set(rx,ry,rz,o)).setPosition(x,y,z);return par?M.premultiply(par):M;}
+// Two bones, l1 and l2 long, from joint a toward f, bending toward pole; each runs along its -y with z toward the
+// bend. Returns the limb's end: f, or as near as it reaches (a shared temporary).
+function kitReach(M1,M2,a,f,l1,l2,pole){
+ const[d,s,k,e]=KIT_T,L=clamp(d.subVectors(f,a).length(),Math.abs(l1-l2)+1e-3,l1+l2-1e-4);d.normalize();
+ s.copy(pole).addScaledVector(d,-pole.dot(d));if(s.lengthSq()<1e-8)s.set(-d.y,d.x,0);if(s.lengthSq()<1e-8)s.set(0,-d.z,d.y);s.normalize(); // any side, if pole lies along the limb
+ const c=(l1*l1+L*L-l2*l2)/(2*l1*L);k.copy(a).addScaledVector(d,l1*c).addScaledVector(s,l1*Math.sqrt(Math.max(0,1-c*c)));
+ e.copy(a).addScaledVector(d,L);kitLink(M1,a,k,s);kitLink(M2,k,e,s);return e;}
+// M: a bone from p to q along its -y, its z toward s
+function kitLink(M,p,q,s){const[,,,,y,x,z]=KIT_T;y.subVectors(p,q).normalize();x.crossVectors(y,s).normalize();z.crossVectors(x,y);return M.makeBasis(x,y,z).setPosition(p);}
+// The skin of a loft (kitLoft) from the bones of its low rings: ringSkin(k) gives ring k's bone, or [b0, b1, w]. A
+// vertex between two rings takes the mix of both. Where that mix holds more than two bones, the two that weigh most
+// are kept; where the second and third weigh the same, only the first, so the vertex leans to neither side. The skin
+// depends only on the vertex's place between the rings, which many vertices share, so each place is worked out once
+// (the arrays it returns are shared: do not change them).
+function kitBind(g,ringSkin){
+ const r=g.userData.ring,K=Math.round(r.reduce((a,x)=>Math.max(a,x),0)),sk=[],memo=new Map();
+ for(let k=0;k<=K;k++){const s=ringSkin(k);sk.push(typeof s==='number'?[s,s,1]:s);}
+ return i=>{const x=r[i],a=Math.floor(x+1e-6),f=x-a;if(f<1e-6)return sk[a];
+  let s=memo.get(x);if(s)return s;
+  const A=sk[a],B=sk[Math.min(K,a+1)],m=new Map(),put=(b,v)=>m.set(b,(m.get(b)||0)+v);
+  put(A[0],A[2]*(1-f));put(A[1],(1-A[2])*(1-f));put(B[0],B[2]*f);put(B[1],(1-B[2])*f);
+  const e=[...m].filter(p=>p[1]>1e-9).sort((p,q)=>q[1]-p[1]);
+  s=e.length<2||e.length>2&&e[2][1]>e[1][1]-1e-6?[e[0][0],e[0][0],1]:[e[0][0],e[1][0],e[0][1]/(e[0][1]+e[1][1])];
+  memo.set(x,s);return s;};}
+// A body along a spine, as one blended part [skin, geometry] for kitRig, in the rest pose. A station is {p (a point on
+// the spine), ring (the right half of its cross-section: [side, up] pairs from the top middle to the bottom middle),
+// bone (or [b0, b1, w]), up (optional: where the ring's up points, made square to the spine; default +y)}. Every ring
+// has the same number of points. Each half is mirrored and the rings are lofted at level lv. col(m,n,k,i) colours a
+// face: m its centre, n its normal, k and i its low ring and edge. The right side is the side to the right of the
+// spine's direction (for a spine along +x with up +y: +z).
+function kitBody(st,lv,col,jit=.08,seed=1){
+ const ups=[];
+ const rings=st.map((s,k)=>{const t=V().subVectors(st[Math.min(k+1,st.length-1)].p,st[Math.max(k-1,0)].p).normalize(),
+   sq=w=>V().copy(w).addScaledVector(t,-w.dot(t)),up=s.up||Y;
+   // where the spine runs along up: the last ring's up, or +z, made square to the spine
+   let u=sq(up);if(u.lengthSq()<1e-8)u=sq(ups[k-1]||KIT_Z);if(u.lengthSq()<1e-8)u=sq(V(1,0,0));u.normalize();ups.push(u);
+   const r=V().crossVectors(t,u).normalize(),h=s.ring,full=[...h,...h.slice(1,-1).reverse().map(([x,y])=>[-x,y])];
+   return full.map(([x,y])=>s.p.clone().addScaledVector(r,x).addScaledVector(u,y));});
+ const g=kitLoft(rings,col&&((k,i,m,n)=>col(m,n,k,i)),jit,seed,lv);
+ return[kitBind(g,k=>st[k].bone),g];}
+// A limb (or a tail, or a neck) as one tube through its joints, as a blended part. A joint is {p, r, bone}: r is a
+// radius or [across, along] half widths (across: toward o.side, default +z), and bone is the bone of the segment that
+// starts at the joint (the last joint's bone: what the end follows). There is a ring at each joint and one halfway
+// to the next. An inner joint's ring follows its two bones half and half, so the tube bends there smoothly. o.from: the bone
+// the first ring also follows half (the body the limb grows from). o.n: corners round the tube at low (default 6).
+function kitChain(J,lv,col,o={},jit=.08,seed=1){
+ const side=o.side||KIT_Z,n=o.n||6,dir=(a,b)=>V().subVectors(J[b].p,J[a].p).normalize(),rings=[],bones=[],
+  ring=(p,t,r)=>{const a=V().copy(side).addScaledVector(t,-side.dot(t));if(a.lengthSq()<1e-8)a.set(1,0,0).addScaledVector(t,-t.x);a.normalize();
+   const b=V().crossVectors(t,a),[ra,rb]=Array.isArray(r)?r:[r,r];
+   return Array.from({length:n},(_,i)=>{const q=2*Math.PI*i/n;return p.clone().addScaledVector(a,Math.cos(q)*ra).addScaledVector(b,Math.sin(q)*rb);});},
+  half=(r0,r1)=>Array.isArray(r0)||Array.isArray(r1)?[0,1].map(q=>((Array.isArray(r0)?r0[q]:r0)+(Array.isArray(r1)?r1[q]:r1))/2):(r0+r1)/2;
+ for(let j=0;j<J.length;j++){
+  const t=j==0?dir(0,1):j==J.length-1?dir(j-1,j):dir(j-1,j).add(dir(j,j+1)).normalize();
+  rings.push(ring(J[j].p,t,J[j].r));
+  bones.push(j==0?(o.from!=null?[J[0].bone,o.from,.5]:J[0].bone):j==J.length-1||J[j].bone===J[j-1].bone?J[j].bone:[J[j-1].bone,J[j].bone,.5]);
+  if(j+1<J.length){rings.push(ring(J[j].p.clone().lerp(J[j+1].p,.5),dir(j,j+1),half(J[j].r,J[j+1].r)));bones.push(J[j].bone);}}
+ const g=kitLoft(rings,col&&((k,i,m,nn)=>col(m,nn,k,i)),jit,seed,lv);
+ return[kitBind(g,k=>bones[k]),g];}
+// The standard eye, as one coloured geometry in an eye frame that looks along +z, with +y up and +x toward the eye's
+// front corner. o: r (radius), h (height over width: 1 round, about .6 almond), slant (radians, turns the eye in its
+// plane), iris (colour), pupil ('round', 'slit' or 'bar'), pr (for a round pupil or a bar: its size over the iris,
+// default .45), rim (colour of the dark rim, default near black), rw (the rim's width over r, default .25), line
+// ([front, back]: how far the rim runs out at each corner, over the rim's half width), brow (colour of a ridge over the eye, or none). It is a low dome, so it
+// reads from the side too, with one small pale highlight. Low has 6 corners round the eye, mid 12.
+function kitEye(o,lv='low'){
+ const N=KIT_LV[lv].k>1?12:6,r=o.r,h=o.h||1,sl=o.slant||0,rw=o.rw??.25,[lf,lb]=o.line||[0,0],pos=[],cs=[],c=new T.Color(),
+  turn=(x,y)=>[x*Math.cos(sl)-y*Math.sin(sl),x*Math.sin(sl)+y*Math.cos(sl)],
+  dome=(x,y)=>r*(.3-.18*Math.min(1,Math.hypot(x/r,y/(r*h)))), // the iris's surface height at x, y
+  tri=(a,b,d,col)=>{pos.push(...a,...b,...d);c.setHex(col);for(let q=0;q<3;q++)cs.push(c.r,c.g,c.b);},
+  fan=(mid,ps,col)=>{for(let i=0;i<ps.length;i++)tri(mid,ps[i],ps[(i+1)%ps.length],col);},
+  ell=(rx,ry,z,ex)=>Array.from({length:N},(_,i)=>{const q=2*Math.PI*i/N,e=ex?(Math.cos(q)>.99?1+lf:Math.cos(q)<-.99?1+lb:1):1,[x,y]=turn(Math.cos(q)*rx*e,Math.sin(q)*ry);return[x,y,typeof z==='function'?z(x,y):z];});
+ fan([0,0,0],ell(r*(1+rw),r*h*(1+rw),0,true),o.rim??0x17110d);
+ fan([0,0,.3*r],ell(r,r*h,(x,y)=>dome(x,y)),o.iris);
+ const pw=o.pupil==='slit'?.18:o.pupil==='bar'?Math.min(.9,(o.pr||.45)*2):(o.pr||.45),ph=Math.min(.9*h,o.pupil==='slit'?.9:o.pupil==='bar'?.3:(o.pr||.45));
+ fan([0,0,.32*r],Array.from({length:N},(_,i)=>{const q=2*Math.PI*i/N,x=Math.cos(q)*pw*r,y=Math.sin(q)*ph*r;return[x,y,dome(x,y)+.02*r];}),0x0b0907);
+ {const x=-.25*r,y=.3*r*h,s=.16*r;tri([x,y,dome(x,y)+.04*r],[x+s,y,dome(x+s,y)+.04*r],[x+s*.5,y+s*.8,dome(x+s*.5,y+s*.8)+.04*r],0xf3efe6);}
+ if(o.brow!=null){const a=ell(r*(1+rw),r*h*(1+rw),.03*r).slice(0,N/2+1),b=ell(r*(1+rw)*1.15,r*h*(1+rw)*1.45,.12*r).slice(0,N/2+1);
+  for(let i=0;i+1<a.length;i++){tri(a[i],b[i],a[i+1],o.brow);tri(a[i+1],b[i],b[i+1],o.brow);}}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cs,3));
+ g.computeVertexNormals();g.userData.flat=true;return g;}
+// A coat's colours by where a face points, for kitPaint, kitBody and kitChain: darker on the back, lighter below
+// (countershading). o: back, side, belly (colours), hi and lo (n.y above hi is back, below lo belly; defaults .45 and
+// -.35), patch(m,n,k,i) (a patch's colour where it has one, else null).
+function kitCoat(o){const hi=o.hi??.45,lo=o.lo??-.35;
+ return(m,n,k,i)=>{const p=o.patch?o.patch(m,n,k,i):null;return p!=null?p:n.y>hi?o.back:n.y<lo?o.belly:o.side;};}
+
+/* ---------- the model registry ---------- */
+// MODELS holds the rebuilt animals, one record each, filled by the files in parts/models/ as the script loads; MODELS.md
+// says what a record holds. A draft's file is only in the model workshop. A world builds a model with kitAnimal where
+// kitLive says so, and its old builder otherwise. kitTry: the draft that the workshop puts into its world (null on the
+// page).
+const MODELS={};let kitTry=null;
+// the record a world builds for id: a draft that replaces id, while the workshop tries it; else id's own
+function kitModel(id){const d=MODELS[kitTry];return d&&d.replaces===id?d:MODELS[id];}
+// whether a world builds the new model for id: it is approved, or the workshop tries it
+function kitLive(id){const m=kitModel(id);return!!m&&(m.state==='approved'||m.id===kitTry);}
+// One instance of model id (kitModel) in group parent, built at level lv (default: the model's). opts: the instance's
+// own data and its place in the world, laid over the record's defaults. Returns {g (the instance's group, which its
+// root moves), rigs, o (the pose: o.M the bones, o.root the root), pose(t, sleep) (poses it for world time t and the
+// light, default the light now), at(name, v) (a named point in world space, put in v), rest() (poses it as it is
+// built: the proportion tool measures there a length that every held pose bends, such as a scorpion's tail)}.
+function kitAnimal(id,parent,opts,lv){
+ const m=kitModel(id),b=m.make(lv||m.level),g=new T.Group(),op=Object.assign({},m.opts,opts),
+  o={M:b.rest.map(x=>x.clone()),root:{x:0,y:0,z:0,ry:0}};
+ let lt=NaN,ls=NaN; // the time and light of the last pose: the same again needs no work
+ parent.add(g);
+ const rigs=(b.meshes||[{parts:b.parts,mat:b.mat}]).map(e=>kitRig(g,e.parts,e.mat||wm(0xffffff,{vertexColors:true}),b.sphere,b.rest));
+ return{g,rigs,o,
+  pose(t,sleep=LIT.sleep){if(t===lt&&sleep===ls)return;lt=t;ls=sleep;m.anim(t,sleep,o,op);g.position.set(o.root.x,o.root.y,o.root.z);g.rotation.y=o.root.ry;rigs.forEach(r=>r.pose(o.M));},
+  rest(){lt=ls=NaN;o.M.forEach((x,i)=>x.copy(b.rest[i]));rigs.forEach(r=>r.pose(o.M));},
+  at(name,v=V()){const[bi,x,y,z]=m.points[name];g.updateWorldMatrix(true,false);return v.set(x,y,z).applyMatrix4(o.M[bi]).applyMatrix4(g.matrixWorld);}};}
 
 /* ---------- sky ---------- */
 // One shader for the sky in photos and for the sky the world reflects (ENV: no sun disc, stars or moon, ground below).
@@ -2939,7 +3175,7 @@ const SUBJ={
  diner:{name:'Roadside diner',p:V(),lens:'zoom',tip:'Use the all-round zoom. Come back at blue hour, when its neon sign is lit.',how:'After sunset the light turns deep blue for a short time, and the sign and the windows light up. The lamps are then not much brighter than the dusk around them, so one photo keeps both.'},
  camp:{name:'Camp',p:V(),lens:'zoom',tip:'Use the all-round zoom at about 50 mm.',how:'By day the camp is quiet. After sunset the campfire burns, and its light flickers on the tent. Hold still and use a tripod: the fire is bright, but the tent is dim.'},
  hawk:{name:'Hawk',p:V(),lens:'tele',moving:true,tip:()=>'It hunts over the gorge, '+away(SUBJ.hawk.p)+' away. Only the telephoto lens makes it big enough.',how:'The camera follows it and keeps it in focus (continuous AF). It banks as it turns. Now and then it stops and hangs in the air, beating its wings while it looks down for prey. Use 1/2000 s to freeze the wings.',night:'It rests on a dead tree by the gorge until the morning.'},
- coyote:{name:'Coyote',p:V(),lens:'tele',tip:()=>'It is on a ridge '+away(SUBJ.coyote.p)+' away. Use the telephoto lens.',how:'It looks about, sniffs the air and now and then walks a few steps along the ridge or sits down. At 400 mm a small shake moves the picture a lot, so use a short shutter time.',night:'At night it lies on the ridge, and now and then rises on its front legs to howl at the sky. Use the widest aperture and a high ISO, and take the photo while it holds still.'},
+ coyote:{name:'Coyote',p:V(),lens:'tele',tip:()=>'It is on a ridge '+away(SUBJ.coyote.p)+' away. Use the telephoto lens.',how:'It looks about, sniffs the ground and now and then walks a few steps along the ridge or sits down. At 400 mm a small shake moves the picture a lot, so use a short shutter time.',night:'At night it lies on the ridge, and now and then rises on its front legs to howl at the sky. Use the widest aperture and a high ISO, and take the photo while it holds still.'},
  climber:{name:'Climber',p:V(),lens:'tele',tip:()=>'She is on the cliff face, '+away(SUBJ.climber.p)+' away. Use the telephoto lens.',how:'She climbs slowly up the crack and stops to rest now and then. Her red rope shows well against the rock.',night:'She rests on a ledge with her headlamp on. Its small light is very bright against the dark cliff.'},
  cactus:{name:'Cactus flower',p:V(),lens:'macro',tip:'The macro lens shows each petal and each spine.',how:'It opens in the morning and closes at night. Its spines stand out against the petals. At this distance the sharp zone is a few millimetres deep, so close the aperture to f/11 or more.',night:'Its petals are closed until the morning.'},
  lizard:{name:'Horned lizard',p:V(),lens:'macro',tip:'It is about 8 cm long. The macro lens makes it fill the frame.',how:'It sits on a rock in the sun. Now and then it turns its head, steps a little to one side or opens its mouth for a few seconds. The canyon is far behind it, so at f/2.8 the background turns into soft colour.',night:'It sleeps under the edge of the rock until the sun warms it.'},
@@ -2957,13 +3193,30 @@ run(cyWindpump(spot('windpump',45,5),C));
 run(cyDiner(spot('diner',108,8.6),C));
 run(cyCamp(spot('camp',150,6.2),C));
 run(cyCars(C));
-run(cyHawk(spot('hawk',305,9,6),C));
-run(cyCoyote(spot('coyote',215,10.5),C));
+// the hawk (parts/models/hawk.js) over the gorge, which rests on a dead tree at night. Perched, it faces home turned
+// a little aside, so its face shows. It is posed once here, in the day's light.
+{const g=spot('hawk',305,9,6),tr=cyHawkTree(g,C),a=kitAnimal('hawk',g,{perch:{p:tr.p.toArray(),ry:Math.atan2(tr.home.x,tr.home.z)+.45-Math.PI/2}});
+ a.g.userData.subject='hawk'; // the bird itself, so a click follows the spot clicked as it flies
+ a.pose(0,0);a.at('aim',C.SUBJ.hawk.p);const go=t=>{a.pose(t);a.at('aim',C.SUBJ.hawk.p);};run({at:go,follow:go});}
+// the coyote (parts/models/coyote.js) on its ridge. It is posed once here, so its subject point is on the ridge when
+// the plants and stones below keep clear of it and of the line of sight to it; in the day's light, so that point does
+// not depend on the time the world is built at.
+{const g=spot('coyote',215,10.5);cyRidge(g,C);
+ const a=kitAnimal('coyote',g,{x0:0,y0:CY_RIDGE.RH,z0:CY_RIDGE.ZC});
+ a.pose(0,0);a.at('aim',C.SUBJ.coyote.p);run({at(t){a.pose(t);a.at('aim',C.SUBJ.coyote.p);}});}
 run(cyClimber(spot('climber',30,11.05),C));
 run(cyCactus(spot('cactus',330,1.35),C));
-run(cyLizard(spot('lizard',240,1.3),C));
+// the horned lizard (parts/models/lizard.js) on its rock. Its way to bed is given for a lizard that faces +z, the
+// record's for one that faces +x, so each heading turns by a quarter.
+{const g=spot('lizard',240,1.3),{K,DM,DC,DS}=cyLizardRock(g,C),a=kitAnimal('lizard',g,{cycle:DC,step:DS,steps:DM,
+  path:K.map(([p,x,y,z,r,tl])=>[p,x,y,z,r-Math.PI/2,tl])});
+ a.g.userData.subject='lizard'; // the lizard itself, so a click follows the spot clicked as it moves
+ a.pose(0,0);a.at('aim',C.SUBJ.lizard.p);run({at(t){a.pose(t);a.at('aim',C.SUBJ.lizard.p);}});}
 run(cySucculent(spot('succulent',160,1.25),C));
-run(cyScorpion(spot('scorpion',120,1.3),C));
+// the scorpion (parts/models/scorpion.js) on its rock; the camera follows it
+{const g=spot('scorpion',120,1.3),{cz,ty}=cyScorpionRock(g,C),a=kitAnimal('scorpion',g,{cz,ty});
+ a.g.userData.subject='scorpion'; // the scorpion itself, so a click follows the spot clicked as it walks
+ a.pose(0,0);a.at('aim',C.SUBJ.scorpion.p);run({at(t){a.pose(t);a.at('aim',C.SUBJ.scorpion.p);}});}
 
 /* the rim, low where the sun rises and sets; towers in the river's or a tunnel's way are left out */
 {const parts=[],RIM=[[2,50,5.2],[50,80,.7],[80,90,3.6],[101,163,3],[163,207,.6],[207,258,3.3],[271,300,4.2],[300,362,5]];
@@ -3099,7 +3352,7 @@ function cyBuiltParts(){const L=[],e=new T.Euler(),q=new T.Quaternion();
  return{L,F:null,put(geo,c,p,r,s){const k=new T.Color(c),g=geo.index?geo.toNonIndexed():geo.clone(),o=g.attributes.color,a=new Float32Array(g.attributes.position.count*3);
   for(let i=0;i<a.length;i+=3)a.set(o?[k.r*o.array[i],k.g*o.array[i+1],k.b*o.array[i+2]]:[k.r,k.g,k.b],i);g.setAttribute('color',new T.BufferAttribute(a,3));
   const m=new T.Matrix4().compose(p?V(...p):V(),q.setFromEuler(e.set(...(r||[0,0,0]))),s?V(...s):V(1,1,1));if(this.F)m.premultiply(this.F);L.push([g,m]);}};}
-const cyBuiltBar=(a,b,r,n=4)=>cyWildRod(a,b,r,r,n,true); // open: its ends always meet another part
+const cyBuiltBar=(a,b,r,n=4)=>kitRod(a,b,r,r,n,true); // open: its ends always meet another part
 // up(i): any direction not along the tube at point i
 function cyBuiltTube(P,r,n,up){const pos=[],idx=[],t=V(),a=V(),b=V();
  P.forEach((p,i)=>{t.subVectors(P[Math.min(i+1,P.length-1)],P[Math.max(i-1,0)]).normalize();a.crossVectors(t,up(i)).normalize();b.crossVectors(t,a);
@@ -3570,119 +3823,18 @@ function cyCars(C){
  const follow=t=>{for(const o of cars)pose(o,t);};
  const at=t=>{for(const o of cars){pose(o,t);roll(o,t);}};
  at(0);return{at,follow};}
-/* ---------- Canyon road: the hawk, the coyote and the climber ---------- */
-// Each animal is one mesh of rigid parts, posed on the CPU by a small skeleton (cyWildRig): one draw call, no
-// skinning shader, every pose from world time alone. Limbs reach their targets with a two-bone solver.
-const cyWildT=Array.from({length:7},()=>V()),cyWildQ=new T.Quaternion(),cyWildE=new T.Euler(),
- cyWildRamp=(u,a,b)=>clamp((u-a)/(b-a),0,1),cyWildArc=v=>Math.sin(Math.PI*clamp(v,0,1));
-// colours each face f(centre, normal), varied by jit; returns g non-indexed
-function cyWildPaint(g,f,jit=.1,seed=1){
- g=g.index?g.toNonIndexed():g;const p=g.attributes.position,c=new Float32Array(p.count*3),[a,b,e,m,n]=cyWildT,col=new T.Color();
- for(let i=0;i<p.count;i+=3){a.fromBufferAttribute(p,i);b.fromBufferAttribute(p,i+1);e.fromBufferAttribute(p,i+2);
-  m.copy(a).add(b).add(e).multiplyScalar(1/3);n.subVectors(b,a).cross(e.sub(a)).normalize();
-  col.setHex(f(m,n)).multiplyScalar(1+jit*(hash3(i,seed,7)-.5));for(let q=0;q<3;q++)c.set([col.r,col.g,col.b],(i+q)*3);}
- g.setAttribute('color',new T.BufferAttribute(c,3));if(!g.attributes.normal)g.computeVertexNormals();return g;}
-// A capped tube through rings of equal length; faces turn away from the rings' middle, so rings may run either way.
-// col(k,i) colours the strip from ring k along edge i (k -1 and the last index: the caps), so bands follow the rings.
-function cyWildLoft(rings,col,jit=.08,seed=1){
- const pos=[],cs=[],n=rings[0].length,mid=rings.map(r=>r.reduce((s,p)=>s.add(p),V()).multiplyScalar(1/n)),u=V(),w=V(),c=V(),cc=new T.Color();
- const tri=(a,b,d,o,k,i)=>{u.subVectors(b,a);w.subVectors(d,a);c.copy(a).add(b).add(d).multiplyScalar(1/3).sub(o);
-  if(u.cross(w).dot(c)<0)[b,d]=[d,b];pos.push(a.x,a.y,a.z,b.x,b.y,b.z,d.x,d.y,d.z);
-  if(col){cc.setHex(col(k,i)).multiplyScalar(1+jit*(hash3(pos.length,seed,5)-.5));for(let q=0;q<3;q++)cs.push(cc.r,cc.g,cc.b);}};
- for(let k=0;k+1<rings.length;k++){const A=rings[k],B=rings[k+1],o=mid[k].clone().add(mid[k+1]).multiplyScalar(.5);
-  for(let i=0;i<n;i++){const j=(i+1)%n;tri(A[i],A[j],B[i],o,k,i);tri(A[j],B[j],B[i],o,k,i);}}
- [[0,1,-1],[rings.length-1,rings.length-2,rings.length-1]].forEach(([k,q,kk])=>{for(let i=0;i<n;i++)tri(mid[k],rings[k][i],rings[k][(i+1)%n],mid[q],kk,i);});
- const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));if(col)g.setAttribute('color',new T.Float32BufferAttribute(cs,3));
- g.computeVertexNormals();return g;}
-// radius r0 at a, r1 at b (0: a cone); open: no end caps
-function cyWildRod(a,b,r0,r1=r0,n=6,open){const g=new T.CylinderGeometry(r1,r0,a.distanceTo(b),n,1,open);
- g.applyQuaternion(cyWildQ.setFromUnitVectors(Y,V().subVectors(b,a).normalize()));return g.translate((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2);}
-// parts: [bone, coloured geometry, matrix in the bone's frame or none]. pose(M) moves vertices by M[bone] (bone frame
-// to mesh); normals only set the shadow bias, as flat shading makes its own. The bounding sphere stays fixed, big
-// enough for every pose, so culling and picking need no update: sphere, or the first pose's with room for the limbs.
-function cyWildRig(parent,parts,mat,sphere){
- const geo=joinGeo(parts.map(([,g,m])=>[g,m||new T.Matrix4()])),pa=geo.attributes.position,na=geo.attributes.normal,n=pa.count,base=pa.array.slice(),bn=na.array.slice(),bone=new Uint8Array(n);
- let k=0;for(const[b,g]of parts){const c=g.index?g.index.count:g.attributes.position.count;bone.fill(b,k,k+c);k+=c;}
- if(sphere)geo.boundingSphere=sphere;
- return{mesh:wadd(parent,geo,mat),pose(M){const p=pa.array;
-  const q=na.array;for(let i=0,j=0;i<n;i++,j+=3){const e=M[bone[i]].elements,x=base[j],y=base[j+1],z=base[j+2],a=bn[j],b=bn[j+1],c=bn[j+2];
-   p[j]=e[0]*x+e[4]*y+e[8]*z+e[12];p[j+1]=e[1]*x+e[5]*y+e[9]*z+e[13];p[j+2]=e[2]*x+e[6]*y+e[10]*z+e[14];
-   q[j]=e[0]*a+e[4]*b+e[8]*c;q[j+1]=e[1]*a+e[5]*b+e[9]*c;q[j+2]=e[2]*a+e[6]*b+e[10]*c;}
-  pa.needsUpdate=na.needsUpdate=true;if(!sphere){geo.computeBoundingSphere();geo.boundingSphere.radius*=1.5;sphere=1;}}};}
-// M: a bone at x,y,z in the frame par (or none), turned by rx,ry,rz in order o
-function cyWildBone(M,par,x,y,z,rx,ry,rz,o){M.makeRotationFromEuler(cyWildE.set(rx,ry,rz,o)).setPosition(x,y,z);return par?M.premultiply(par):M;}
-// Two bones, l1 and l2 long, from joint a toward f, bending toward pole; each runs along its -y with z toward the
-// bend. Returns the limb's end: f, or as near as it reaches (a shared temporary).
-function cyWildReach(M1,M2,a,f,l1,l2,pole){
- const[d,s,k,e]=cyWildT,L=clamp(d.subVectors(f,a).length(),Math.abs(l1-l2)+1e-3,l1+l2-1e-4);d.normalize();
- s.copy(pole).addScaledVector(d,-pole.dot(d));if(s.lengthSq()<1e-8)s.set(-d.y,d.x,0);if(s.lengthSq()<1e-8)s.set(0,-d.z,d.y);s.normalize(); // any side, if pole lies along the limb
- const c=(l1*l1+L*L-l2*l2)/(2*l1*L);k.copy(a).addScaledVector(d,l1*c).addScaledVector(s,l1*Math.sqrt(Math.max(0,1-c*c)));
- e.copy(a).addScaledVector(d,L);cyWildLink(M1,a,k,s);cyWildLink(M2,k,e,s);return e;}
-// M: a bone from p to q along its -y, its z toward s
-function cyWildLink(M,p,q,s){const[,,,,y,x,z]=cyWildT;y.subVectors(p,q).normalize();x.crossVectors(y,s).normalize();z.crossVectors(x,y);return M.makeBasis(x,y,z).setPosition(p);}
-
-// A red-tailed hawk, wingspan 1.1 m; at dusk it flies to a dead tree. It faces +z, its body's middle at the origin.
-// Bones: 0 body, 1 head, 2 tail, 3-9 left wing (arm, hand, five feathers), 10-16 right wing, 17-18 legs.
-function cyHawk(g,C){
+/* ---------- Canyon road: the hawk's tree, the coyote's ridge and the climber ---------- */
+// The hawk and the coyote are models (parts/models/). The climber is one mesh of rigid parts, posed on the CPU by the
+// kit's small skeleton (kitRig in 4-world.js): one draw call, no skinning shader, every pose from world time alone.
+// Limbs reach their targets with a two-bone solver.
+// The dead tree the hawk rests on at night, by the gorge (in the world, not in g). Its perch limb reaches toward home,
+// so the hawk sits in front of the cliffs. Returns the perch in g's frame: p, where the feet hold the limb, and home,
+// the way from there to home (the world's middle).
+function cyHawkTree(g,C){
  g.updateMatrixWorld(true);
- const parts=[],part=(b,geo,m)=>parts.push([b,geo,m]),h=(m,k)=>hash3(m.x*61,m.y*67,m.z*71+k),
-  mx=(x,y,z,rx=0,ry=0,rz=0)=>new T.Matrix4().compose(V(x,y,z),new T.Quaternion().setFromEuler(new T.Euler(rx,ry,rz)),V(1,1,1)),
-  ball=(w,hh,d,n=8)=>new T.SphereGeometry(1,n,Math.max(4,n*.75|0)).scale(w,hh,d);
- {const b=new T.SphereGeometry(1,12,8).rotateX(Math.PI/2),p=b.attributes.position; // fuller at the breast
-  for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i);p.setXYZ(i,x*.074*(1+.18*z),y*.066*(1+.08*z),z*.17);}
-  part(0,cyWildPaint(b,(m,n)=>n.y>.35?(h(m,1)<.3?0x83613f:0x6b4a2f):n.y<-.3?(m.z<.02&&m.z>-.1&&h(m,2)<.55?0x6e4e34:0xf0e5d1):m.z>.04?0xe0ccad:0x8f6a48,.08,2));}
- // The head of a bird of prey: a flat crown, long from back to front, narrowing to the beak; a brow ridge over each
- // eye, so the eyes sit deep and look ahead; a short beak with a deep hook. Rings from the neck (back) to the cere:
- // [z, half width, crown, upper side, lower side, chin]. Its edges: 0-1 and 8-9 the crown, 2 and 7 the cheeks, 3 and 6
- // the dark stripe below the eye, 4-5 the pale throat.
- {const HR=[[-.018,.033,.04,.03,-.008,-.022],[.005,.04,.046,.036,-.006,-.02],[.03,.041,.046,.034,-.004,-.016],[.052,.031,.038,.026,-.002,-.01],[.072,.017,.024,.016,0,-.006]];
-  part(1,cyWildLoft(HR.map(([z,w,t,su,sl,b])=>[V(0,t,z),V(w*.55,t,z),V(w,su,z),V(w*.86,sl,z),V(w*.42,b+.004,z),V(0,b,z),V(-w*.42,b+.004,z),V(-w*.86,sl,z),V(-w,su,z),V(-w*.55,t,z)]),
-   (k,i)=>i<2||i>7?0x553a25:i==2||i==7?0x7f5536:i==3||i==6?(k>0?0x5a3b25:0x7f5536):0xeadfc9,.08,3));}
- for(const s of[1,-1]){
-  // the brow: a ridge that stands out over the eye and slopes down toward the beak
-  part(1,cyWildLoft([[.012,.03,.044,.041,.037,.034,.031],[.032,.03,.048,.051,.037,.039,.029],[.052,.021,.04,.037,.03,.028,.025]].map(([z,xi,yi,xo,yo,xb,yb])=>[V(s*xi,yi,z),V(s*xo,yo,z),V(s*xb,yb,z)]),
-   (k,i)=>i==2?0x3d2a1b:0x4f3522,.06,40+s));
-  // the eye, under the brow and turned a little forward: a brown iris, a black pupil and a spark of light
-  part(1,cyWildPaint(new T.SphereGeometry(.0085,8,6).scale(.7,1,1),()=>0x6b3d14,0),mx(s*.036,.022,.033,0,s*.5,0));
-  part(1,cyWildPaint(new T.SphereGeometry(.0048,6,4),()=>0x120a06,0),mx(s*.0405,.0225,.0365));
-  part(1,cyWildPaint(new T.SphereGeometry(.0018,4,3),()=>0xf6f2ea,0),mx(s*.0435,.026,.036));
-  // the yellow gape at the corner of the mouth
-  part(1,cyWildPaint(ball(.005,.003,.009,6),()=>0xd8b947,.05),mx(s*.013,.0015,.066));}
- // The beak, drawn in its side view (z ahead, y up) and given width that narrows toward the tip: the upper mandible
- // arches over and hooks down past the lower one. Yellow cere at the base, blue-gray, then a dark tip.
- {const bk=(pts,w)=>{const g=prof(pts,w),q=g.attributes.position; // prof lays the profile in the side view, centred
-   for(let i=0;i<q.count;i++)q.setX(i,q.getX(i)*(1-.7*clamp(q.getZ(i)/.04,0,1)));return g;},
-   cb=m=>m.z<.012?0xd8b947:m.z>.028?0x262527:0x4a494e;
-  part(1,cyWildPaint(bk([[0,-.006],[0,.019],[.008,.021],[.017,.019],[.026,.013],[.033,.004],[.038,-.006],[.039,-.015],[.036,-.022],[.033,-.018],[.031,-.011],[.027,-.006],[.018,-.004],[.008,-.005]],.026),cb,.05,4),mx(0,.004,.07));
-  part(1,cyWildPaint(bk([[0,-.012],[0,-.005],[.02,-.006],[.027,-.009],[.02,-.013]],.02),cb,.05,5),mx(0,.004,.07));
-  // the cere: a fleshy yellow band over the base of the beak, with a nostril each side
-  part(1,cyWildLoft([[-.004,.0145,.0155,-.0045],[.015,.011,.012,.003]].map(([z,w,t,b])=>[V(0,t,z),V(w,t*.6,z),V(w,b,z),V(0,b-.002,z),V(-w,b,z),V(-w,t*.6,z)]),()=>0xd8b947,.06,7),mx(0,.004,.07));
-  for(const s of[1,-1])part(1,cyWildPaint(ball(.0018,.0028,.0035,5),()=>0x2a1d12,0),mx(s*.011,.0145,.08));}
- {const D=[0,.06,.12,.165,.19,.204],W=[.024,.045,.068,.088,.096,.1],TH=[.012,.01,.008,.006,.005,.004],RD=[0,0,0,.006,.016,.024];
-  part(2,cyWildLoft(D.map((d,k)=>{const w=W[k],t=TH[k],r=RD[k];return[V(-w,0,-d),V(-w*.55,t*.7,-d-r*.75),V(0,t,-d-r),V(w*.55,t*.7,-d-r*.75),V(w,0,-d),V(0,-t*.5,-d-r)];}),
-   (k,i)=>i<4?(k==3?0x3a2418:k>=4?0xe6dbc8:0xb24f28):k==3?0xb99a84:0xe2bfa6,.08,6));}
- const ARM=[[0,.07,-.1,.024],[.06,.078,-.125,.021],[.12,.08,-.14,.018],[.18,.078,-.145,.015],[.24,.07,-.135,.012]],
-  HAND=[[-.02,.07,-.135,.012],[.06,.06,-.12,.009],[.12,.045,-.1,.007],[.17,.028,-.075,.005]],
-  FZ=[.02,0,-.02,-.04,-.06],FL=[.1,.115,.115,.105,.09],FA=[-.12,0,.12,.26,.42],FU=[.1,.14,.18,.22,.26],
-  ring=(s,x,le,te,th)=>[V(s*x,0,le),V(s*x,th*.8,lerp(le,te,.12)),V(s*x,th,lerp(le,te,.35)),V(s*x,th*.55,lerp(le,te,.7)),V(s*x,0,te),V(s*x,-th*.15,lerp(le,te,.85)),V(s*x,-th*.3,lerp(le,te,.4)),V(s*x,-th*.22,lerp(le,te,.12))];
- // ring edges: 0-3 the top from the leading to the trailing edge, 4-7 the underside back to the leading edge
- for(const s of[1,-1]){const o=s>0?3:10;
-  part(o,cyWildLoft(ARM.map(r=>ring(s,...r)),(k,i)=>i<2?0x7a5838:i<4?0x5e4029:i==4?0x7a7064:i==7?0x3b281b:0xefe6d6,.1,7+o));
-  part(o+1,cyWildLoft(HAND.map(r=>ring(s,...r)),(k,i)=>i<2?0x684a31:i<4?0x5a3d28:i==4?0x6f675c:k==0&&i>5?0x3d2b1e:k==2&&i>4?0x9a9288:0xe9e1d3,.1,8+o));
-  for(let i=0;i<5;i++){const l=FL[i],fr=(x,w,t)=>[V(s*x,0,w/2),V(s*x,t,0),V(s*x,0,-w/2),V(s*x,-t*.5,0)];
-   part(o+2+i,cyWildLoft([fr(0,.024,.004),fr(l*.5,.025,.0035),fr(l,.005,.001)],(k,j)=>j<2?0x3f2c1f:k>=1?0x2a221c:i%2?0xd6cec2:0xa89f94,.06,20+i));}}
- for(const s of[1,-1]){const b=s>0?17:18,toe=(e,d)=>{part(b,cyWildPaint(cyWildRod(V(0,-.113,.004),e,.0055,.004,5),()=>0xe1bd43,0));part(b,cyWildPaint(cyWildRod(e,e.clone().add(d),.0035,0,4),()=>0x1b1a1a,0));};
-  part(b,cyWildPaint(ball(.022,.042,.025,8),m=>h(m,9)<.5?0xd8c4a4:0xb59a76,.05,30),mx(0,-.03,0));
-  part(b,cyWildPaint(cyWildRod(V(0,-.06,0),V(0,-.113,.004),.008,.007),()=>0xe1bd43,.05,31));
-  for(const a of[-.45,0,.45])toe(V(Math.sin(a)*.034,-.118,.006+Math.cos(a)*.034),V(Math.sin(a)*.006,-.01,Math.cos(a)*.006));
-  toe(V(0,-.118,-.028),V(0,-.01,-.006));}
- const hk=new T.Group();hk.userData.subject='hawk';g.add(hk); // the bird itself, so a click follows the spot clicked
- const rig=cyWildRig(hk,parts,wm(0xffffff,{vertexColors:true,envMapIntensity:.9}),new T.Sphere(V(),.7)); // more sky light, so its pale underside reads from below
-
- // its perch limb reaches toward home, so the hawk sits in front of the cliffs
  const tg=new T.Group();tg.position.copy(polar(312,10.2));C.world.add(tg);tg.lookAt(0,0,0);tg.userData.what='a dead tree';C.keep.push([tg.position,1.2]);
  {const tp=[],limb=(pts,r0,r1)=>{const n=pts.length-1;for(let i=0;i<n;i++){const a=V(...pts[i]),b=V(...pts[i+1]),ra=lerp(r0,r1,i/n);
-   tp.push([cyWildRod(a,b,ra,lerp(r0,r1,(i+1)/n),6),new T.Matrix4()]);if(i)tp.push([new T.IcosahedronGeometry(ra,0),new T.Matrix4().makeTranslation(a.x,a.y,a.z)]);}};
+   tp.push([kitRod(a,b,ra,lerp(r0,r1,(i+1)/n),6),new T.Matrix4()]);if(i)tp.push([new T.IcosahedronGeometry(ra,0),new T.Matrix4().makeTranslation(a.x,a.y,a.z)]);}};
   limb([[0,-.05,0],[.03,.55,-.02],[-.02,1.1,.03],[.04,1.6,0],[0,2.1,-.03],[.03,2.5,-.02]],.14,.045);
   limb([[.01,1.85,0],[-.15,2.08,.22],[-.36,2.16,.3],[-.62,2.21,.33]],.055,.022);
   limb([[.02,1.45,0],[.3,1.95,-.1],[.5,2.4,-.16],[.58,2.7,-.2]],.06,.02);
@@ -3692,163 +3844,16 @@ function cyHawk(g,C){
   for(let i=0;i<4;i++){const a=i*1.6+.4;limb([[0,.35,0],[Math.cos(a)*.18,.08,Math.sin(a)*.18],[Math.cos(a)*.38,-.03,Math.sin(a)*.38]],.1,.03);} // the root flare
   wadd(tg,shadeFaces(joinGeo(tp),41,.3,.22,0,2.6),wm(0x9d9488,{vertexColors:true}));}
  tg.updateMatrixWorld(true);
- // perched: pitched PP, turned a little from home (PY) to show its face; PR puts its feet on the limb
- const PG=g.worldToLocal(tg.localToWorld(V(-.464,2.21,.312))),hd=g.worldToLocal(V()).sub(PG),PY=Math.atan2(hd.x,hd.z)+.45,PP=-.85,
-  PR=PG.clone().sub(V(0,-.045-.118*Math.cos(.85),-.02-.118*Math.sin(.85)).applyEuler(new T.Euler(PP,PY,0,'YXZ')));
-
- // Flight: a loop about 2 m round g, set a little toward home (+z), over the river. It wanders, speeds up and slows
- // down, and flies lower when faster, as in a dive. path(s) is the place at path time s. Once in HP s, from H0 to H1 s
- // into the cycle, it slows to a stop and hangs in the air (hov), so path time runs at 1-HK of world time there (tau);
- // the ramps are HR long.
- const W0=.7,path=(s,o)=>{const a=W0*s+.55*Math.sin(.29*s+.4)+.35*Math.sin(.61*s+1.9),w=(.16*Math.cos(.29*s+.4)+.21*Math.cos(.61*s+1.9))/W0,
-   r=1.75+.4*Math.sin(.23*s+.7)+.25*Math.sin(.53*s+2.3);
-  return o.set(.7*Math.sin(.11*s+1.1)+.3*Math.sin(.27*s+.2)+Math.cos(a)*r*1.1,.25*Math.sin(.19*s+.5)+.15*Math.sin(.47*s+1.3)-.25*w,
-   .55+.45*Math.sin(.13*s+2.4)+.2*Math.sin(.31*s)+Math.sin(a)*r*.9);},
-  HP=27,H0=13,H1=19,HR=1.4,HK=.96,hov=t=>{const u=((t%HP)+HP)%HP;return sm((u-H0)/HR)*(1-sm((u-H1+HR)/HR));},
-  // path time: world time less HK times the time spent hanging, in closed form (smoothstep's integral is x^3-x^4/2)
-  tau=t=>{const k=Math.floor(t/HP),u=t-k*HP,S=x=>x*x*x-x*x*x*x/2,w=H1-H0-HR,x0=(u-H0)/HR,x1=(u-H1+HR)/HR;
-   return t-HK*(k*w+(u<=H0?0:x0<1?HR*S(x0):x1<=0?HR/2+u-H0-HR:x1<1?w-HR/2+HR*(x1-S(x1)):w));},
-  fly=(t,o)=>path(tau(t),o);
- // Where it looks: every LS s it quickly turns and tilts its head, to a new side or back to the front, and holds it
- // there; a new side is more likely while it hangs in the air. look(t,j): j 0 turn, 1 tilt, 2 nod, each -1 to 1.
- const LS=1.1,lk=(k,j)=>hash3(k,31,0)<.35+.5*hov(k*LS)?2*hash3(k,37,j)-1:0,
-  look=(t,j)=>{const k=Math.floor(t/LS);return lerp(lk(k-1,j),lk(k,j),sm((t-k*LS)/.25));};
- const f0=V(),f1=V(),f2=V(),st={},M=Array.from({length:19},()=>new T.Matrix4()),q=new T.Quaternion(),qa=new T.Quaternion(),qh=new T.Quaternion(),E=new T.Euler(),sc=V(),sh=V(),w=V(),f=V(),TAILP=V(0,.012,-.14);
- // With LIT.sleep it flies to the perch (a), flares (fl) and folds its wings (fold). The bank comes from how fast the
- // path turns. Hanging in the air (hv) it holds its body up and its tail spread, and beats its wings; it beats them
- // too in short bursts as it flies, and as it sets off again. As it slows it turns side on to home (g's +z), a little
- // toward it, so its head shows: to the side it was heading when the stop began. Both headings are blended as turns
- // from yr, its heading where the nearer ramp of the stop begins, so the blend never jumps a whole turn.
- const burst=(u,b0,b1)=>Math.min(1,3*cyWildArc(cyWildRamp(u,b0,b1)));
- function place(t){const z=LIT.sleep,a=sm(z/.4),fl=sm((z-.2)/.12)*(1-sm((z-.4)/.12)),fold=sm((z-.38)/.2),dt=.05,hv=hov(t)*(1-a),
-   k0=Math.floor(t/HP)*HP,h0=k0+H0,hr=t-k0<(H0+H1)/2?h0:k0+H1-HR;
-  fly(h0+dt,f2);fly(h0-dt,f0);const side=(f2.x>f0.x?1:-1)*(Math.PI/2-.35);
-  fly(hr+dt,f2);fly(hr-dt,f0);const yr=Math.atan2(f2.x-f0.x,f2.z-f0.z);
-  fly(t-dt,f0);fly(t,f1);fly(t+dt,f2);
-  const vx=f2.x-f0.x,vy=f2.y-f0.y,vz=f2.z-f0.z,yp=Math.atan2(vx,vz),yaw=yr+lerp(wrapA(yp-yr),wrapA(side-yr),hv),pitch=lerp(-Math.asin(vy/Math.hypot(vx,vy,vz)),-.45,hv),
-   ax=(f2.x-2*f1.x+f0.x)/(dt*dt),az=(f2.z-2*f1.z+f0.z)/(dt*dt),bank=-clamp(.37*(ax*Math.cos(yp)-az*Math.sin(yp)),-.6,.6);
-  const u=((t%HP)+HP)%HP,e=Math.max(burst(u,3,4.6),burst(u,8.6,9.8),burst(u,H1-.6,H1+1.6),Math.min(1,1.25*hv))*(1-a),ph=t*Math.PI*5; // 2.5 beats a second
-  hk.position.lerpVectors(f1,PR,a);hk.position.y-=.02*e*Math.cos(ph);
-  hk.position.x+=hv*.04*Math.sin(t*1.7);hk.position.z+=hv*.03*Math.sin(t*1.3+1); // it holds its place, but not exactly
-  hk.rotation.set(lerp(pitch*(1-a)-.55*fl,PP,fold),yaw+wrapA(PY-yaw)*sm((a-.4)/.6),bank*(1-a),'YXZ');
-  Object.assign(st,{a,fl,fold,bank,e,ph,hv});
-  C.SUBJ.hawk.p.copy(hk.position).applyMatrix4(g.matrixWorld);}
- function pose(t){const{a,fl,fold:z,bank,e,ph,hv}=st,up=Math.max(0,-Math.sin(ph)),dn=Math.max(0,Math.sin(ph));
-  // wings: on the upstroke the hand folds back; perched they lie back along the body
-  let ap=lerp(.06+.12*e*Math.sin(ph),-.5,fl),ay=lerp(.08,-.2,fl),ar=lerp(.13+e*(.55*Math.cos(ph)-.08),.65,fl),hy=lerp(.12+.5*e*up,.02,fl),hr=lerp(.06-.3*e*up+.1*e*dn,-.08,fl);
-  ap=lerp(ap,Math.PI/2,z);ay=lerp(ay,Math.PI/2,z);ar*=1-z;hy*=1-z;hr*=1-z;
-  for(const s of[1,-1]){const o=s>0?3:10,ax=lerp(1,.72,z),hx=lerp(1,.8,z),hz=lerp(1,.52,z);
-   sh.set(s*lerp(.045,.08,z),lerp(.02,-.02,z),.07);qa.setFromEuler(E.set(ap,s*ay,s*ar,'YXZ'));M[o].compose(sh,qa,sc.set(ax,1,lerp(1,.62,z)));
-   w.set(s*.24*ax,0,0).applyQuaternion(qa).add(sh);w.x+=s*.006*z;
-   qh.setFromEuler(E.set(.02*(1-z),s*hy,s*hr,'YXZ')).premultiply(qa);M[o+1].compose(w,qh,sc.set(hx,1,hz));
-   for(let i=0;i<5;i++){f.set(s*.17*hx,0,FZ[i]*hz).applyQuaternion(qh).add(w);f.x+=s*.003*i*z;
-    q.setFromEuler(E.set(0,s*FA[i]*(1-z)*(1+.4*fl),s*FU[i]*(1-z),'YXZ')).premultiply(qh);M[o+2+i].compose(f,q,sc.set(lerp(1,.75,z),1,1));}}
-  M[0].makeScale(1+.012*z*Math.sin(t*2),1+.012*z*Math.sin(t*2),1); // it breathes on the perch
-  M[2].compose(TAILP,q.setFromEuler(E.set(lerp(lerp(.06-.4*hv,-.45,fl),-.12,z),0,-bank*.4*(1-a),'YXZ')),sc.set(lerp(lerp(1+.2*hv,1.15,fl),.32,z),1,1));
-  // legs: back in flight, lower while it hangs in the air, forward to land, down when perched
-  const la=lerp(lerp(1.35-.5*hv,-.6,fl),.85,z),ls=lerp(.75,1,Math.max(fl,z));
-  for(const s of[1,-1])M[s>0?17:18].compose(sh.set(s*.032,-.045,-.02),q.setFromEuler(E.set(la,0,0,'YXZ')),sc.set(1,ls,1));
-  // the head stays level as the body banks, looks about (look), and looks down while it hangs in the air
-  cyWildBone(M[1],null,0,.035,.14,lerp(lerp(.25+.6*hv+.15*look(t,2),.6,fl),.75,z),lerp(-bank*.8+.7*look(t,0)+.06*Math.sin(t*2.1+1),.7*Math.sin(t*.23)+.35*Math.sin(t*.61),z),
-   lerp(-bank*.85+.4*look(t,1),.08*Math.sin(t*.4),z),'XYZ');
-  rig.pose(M);}
- let lt=NaN,ls=NaN;place(0);pose(0);
- return{at(t){if(t===lt&&LIT.sleep===ls)return;lt=t;ls=LIT.sleep;place(t);pose(t);},follow(t){lt=NaN;place(t);}};}
-
-// A life-size coyote facing +x, its feet at the origin. Bones: 0 torso, 1 neck, 2 head, 3 jaw, 4-5 tail, 6-9 front
-// legs (forearm, pastern with paw), 10-15 hind legs (haunch, shin, foot), 16-17 ears.
-function cyCoyote(g,C){
- g.updateMatrixWorld(true);
- const ZC=.35,RH=1; // the ridge's middle line (g's z) and the height of its top
- // the ridge: two of the canyon's towers drawn out along x; its top is flat at least 0.3 m each side of ZC, where the
- // coyote walks
- {const at=(x,z,s,r=0)=>new T.Matrix4().compose(V(x,0,ZC+z),new T.Quaternion().setFromAxisAngle(Y,r),s),
+ const p=g.worldToLocal(tg.localToWorld(V(-.464,2.21,.312)));
+ return{p,home:g.worldToLocal(V()).sub(p)};}
+// The coyote's ridge in group g: two of the canyon's towers drawn out along x. Its top, RH high, is flat at least 0.3 m
+// each side of the line z=ZC, where the coyote walks.
+const CY_RIDGE={ZC:.35,RH:1};
+function cyRidge(g,C){
+ const{ZC,RH}=CY_RIDGE,at=(x,z,s,r=0)=>new T.Matrix4().compose(V(x,0,ZC+z),new T.Quaternion().setFromAxisAngle(Y,r),s),
   rp=[[C.strata(1,RH,31),at(.3,0,V(2.6,1,1.25))],[C.strata(1,.7,32),at(1.75,0,V(.9,1,1.1))]];
-  [[-.85,.12,.6,.16],[.95,.1,.66,.13],[2.05,.09,.35,.14],[-1.2,.08,.2,.11]].forEach(([x,y,z,r],i)=>rp.push([C.bands(new T.DodecahedronGeometry(r,0).scale(1,.75,1),11+i,y),at(x,z,V(1,1,1),i*1.7).setPosition(x,y,ZC+z)]));
-  const m=wadd(g,joinGeo(rp),C.rockM);m.userData.what='the ridge';}
- const parts=[],part=(b,geo,m)=>parts.push([b,geo,m]),h=(m,k)=>hash3(m.x*53,m.y*59,m.z*61+k),
-  mx=(x,y,z,rx=0,ry=0,rz=0)=>new T.Matrix4().compose(V(x,y,z),new T.Quaternion().setFromEuler(new T.Euler(rx,ry,rz)),V(1,1,1)),
-  ball=(w,hh,d,n=8)=>new T.SphereGeometry(1,n,Math.max(4,n*.75|0)).scale(w,hh,d),
-  coat=(m,n,k)=>n.y>.5?(h(m,k)<.45?0x6f604f:0x8b7a66):n.y<-.45?0xe6dac5:(h(m,k+1)<.3?0x9b8262:0xa98f6d); // grizzled, pale below
- {const b=new T.SphereGeometry(1,14,9).rotateZ(Math.PI/2),p=b.attributes.position;
-  for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),k=(x+1)/2;p.setXYZ(i,x*.35,y*.125*(y<0?lerp(.68,1.12,k):lerp(.9,1.04,k)),z*.11*lerp(.85,1,k));}
-  part(0,cyWildPaint(b,(m,n)=>m.x>.18&&m.y<0&&n.y<.3?0xe6dac5:coat(m,n,1),.1,1));}
- part(1,cyWildPaint(cyWildRod(V(-.02,0,0),V(.17,0,0),.075,.055,8),(m,n)=>n.y>.3?0x7a6a58:n.y<-.3?0xe6dac5:0xa48a6a,.1,3));
- part(1,cyWildPaint(ball(.09,.085,.08),(m,n)=>n.y<-.2||(n.x>.6&&n.y<.2)?0xe8ddc9:coat(m,n,4),.1,4),mx(.05,-.01,0)); // the ruff
- // The head: a flat brow that slopes down to a long, narrow muzzle. Rings from the back of the skull to the nose:
- // [x, half width, top, upper side, lower side, bottom]. Edges 0 and 9 run over the crown and the muzzle's top, 1 and 8
- // over the brows, 2 and 7 along the cheeks, 3-6 under the throat and the lips.
- {const HR=[[-.045,.032,.04,.028,-.012,-.026],[-.015,.05,.056,.04,-.018,-.038],[.025,.058,.06,.042,-.022,-.044],[.06,.05,.054,.034,-.016,-.03],
-   [.088,.034,.04,.024,-.008,-.014],[.125,.026,.031,.019,-.007,-.014],[.16,.019,.023,.013,-.008,-.015],[.182,.012,.015,.007,-.007,-.012]];
-  part(2,cyWildLoft(HR.map(([x,w,t,su,sl,b])=>[V(x,t,0),V(x,t,w*.55),V(x,su,w),V(x,sl,w*.86),V(x,b+.004,w*.42),V(x,b,0),V(x,b+.004,-w*.42),V(x,sl,-w*.86),V(x,su,-w),V(x,t,-w*.55)]),
-   (k,i)=>i==0||i==9?(k<3?0x7d6a55:0x9c7c58):i==1||i==8?(k<3?0x8f7558:0xb08458):i==2||i==7?(k<2?0xa98a66:k<4?0xe4d8c3:0xc1955f):0xe9e0cf,.08,5));}
- part(2,cyWildPaint(ball(.014,.011,.013,6),()=>0x1c1a19,0),mx(.182,.008,0));
- // The eyes: almond-shaped and slanting up toward the ears, set in a dark rim and turned a little forward, with pale
- // fur above them. The iris sits toward the front of the rim, so the rim's dark line runs back from the eye.
- for(const s of[1,-1]){const eo=mx(.07,.033,s*.043,0,s*.55,-.32),ep=(x,y,z)=>eo.clone().multiply(new T.Matrix4().makeTranslation(x,y,s*z));
-  part(2,cyWildPaint(ball(.016,.0085,.006,8),()=>0x221a14,0),eo);
-  part(2,cyWildPaint(ball(.0115,.0066,.0045,8),()=>0xc8902e,0),ep(.0018,0,.003));
-  part(2,cyWildPaint(ball(.0042,.0042,.003,6),()=>0x111111,0),ep(.0018,0,.0058));
-  part(2,cyWildPaint(new T.SphereGeometry(.0014,4,3),()=>0xf6f2ea,0),ep(.0042,.0026,.0068));
-  part(2,cyWildPaint(ball(.014,.004,.008,6),()=>0xcdbb9e,.04,7),mx(.062,.0445,s*.037,0,s*.5,-.2));}
- // only a narrow strip of the jaw's top is pink, so none shows when the mouth is shut
- part(3,cyWildLoft([[0,.03,.04],[.06,.022,.03],[.11,.012,.016]].map(([x,hh,w])=>[V(x,-.006+hh*.5,-w*.3),V(x,-.006+hh*.5,w*.3),V(x,-.006,w*.5),V(x,-.006-hh*.5,0),V(x,-.006,-w*.5)]),
-  (k,i)=>i==0&&k>=0&&k<2?0x9a4a48:0xe6dccb,.06,8));
- for(const s of[1,-1])part(s>0?16:17,cyWildPaint(new T.ConeGeometry(.032,.09,4).translate(0,.045,0).scale(.4,1,1),(m,n)=>m.y>.072?0x3b3029:n.x>0?0xc4b092:0xa87442,.06,9));
- {const tr=(x,r)=>Array.from({length:8},(_,i)=>{const a=i/8*Math.PI*2,k=i%2?.82:1;return V(x,Math.sin(a)*r*k*.9,Math.cos(a)*r*k);}),tc=(m,n)=>n.y>.2?0x7a6853:n.y<-.3?0xcdb99b:0x998468;
-  part(4,cyWildPaint(cyWildLoft([tr(0,.028),tr(-.07,.045),tr(-.14,.052),tr(-.2,.052)]),tc,.1,10));
-  part(5,cyWildPaint(cyWildLoft([tr(0,.052),tr(-.07,.05),tr(-.13,.038),tr(-.18,.012)]),(m,n)=>m.x<-.09?0x221d1a:tc(m,n),.1,11));}
- // legs, each along its own -y with +z to the front
- const legC=(m,n)=>n.z>.55&&m.y<-.04&&m.y>-.17?0x4a3b2f:h(m,12)<.3?0xa4805a:0xb38a5c,paw=()=>cyWildPaint(ball(.022,.014,.032,6),()=>0x5c4a3a,.06,16);
- for(const s of[0,1]){
-  part(6+2*s,cyWildPaint(cyWildRod(V(0,.01,0),V(0,-.2,0),.027,.018,7),legC,.06,13));part(6+2*s,cyWildPaint(ball(.04,.06,.042),(m,n)=>coat(m,n,14),.08,14),mx(0,.02,0));
-  part(7+2*s,cyWildPaint(cyWildRod(V(0,.01,0),V(0,-.118,0),.018,.015),legC,.06,15));part(7+2*s,paw(),mx(0,-.125,.012));
-  part(10+3*s,cyWildPaint(ball(.058,.125,.068,9),(m,n)=>coat(m,n,17),.08,17),mx(0,-.065,0));
-  part(11+3*s,cyWildPaint(cyWildRod(V(0,.01,0),V(0,-.2,0),.032,.017,7),(m,n)=>n.z<-.5?0xd6c4a6:0xad875c,.06,18));
-  part(12+3*s,cyWildPaint(cyWildRod(V(0,.008,0),V(0,-.12,0),.016,.014),()=>0xa07c55,.06,19));part(12+3*s,paw(),mx(0,-.127,.012));}
- const cr=new T.Group();g.add(cr);
- const rig=cyWildRig(cr,parts,wm(0xffffff,{vertexColors:true}),new T.Sphere(V(0,.45,0),1));
- // PW: paws under the body (x along it, +z its right), front then hind; PN: the same sitting, PL lying, PU lying
- // with the chest up. OFF: each foot's phase in the four-beat walk; STR: the stride.
- const M=Array.from({length:18},()=>new T.Matrix4()),PW=[[.21,.068],[.21,-.068],[-.25,.075],[-.25,-.075]],PN=[[.26,.06],[.26,-.06],[-.03,.09],[-.03,-.09]],
-  PL=[[.5,.07],[.5,-.07],[-.08,.11],[-.08,-.11]],PU=[[.36,.065],[.36,-.065],[-.08,.11],[-.08,-.11]],OFF=[.25,.75,0,.5],STR=.5,
-  A=V(),F=V(),H=V(),fwd=V(1,0,.05),P=V();
- function pose(t){const z=sm(LIT.sleep/.45),u2=((t%56)+56)%56,u=u2%28,v=((t%20)+20)%20,ramp=cyWildRamp,arc=cyWildArc;
-  // The day's round, 28 s: look, sniff, walk 0.5 m, turn (through facing home), walk back, turn. Turning, it steps as
-  // if it walked 0.5 m, so the gait ends where it began.
-  const w1=ease(ramp(u,8.5,11)),w2=ease(ramp(u,15.6,18.1)),t1=ease(ramp(u,14,15.6)),t2=ease(ramp(u,18.1,19.7)),gp=w1+w2+t1+t2,
-   amp=Math.max(Math.min(1,3*arc(ramp(u,8.5,11))),Math.min(1,3*arc(ramp(u,15.6,18.1))),.5*arc(ramp(u,14,15.6)),.5*arc(ramp(u,18.1,19.7)))*(1-z),
-   ps=-Math.PI*(t1-t2),hd=ps+wrapA(-.35-ps)*z,
-   // By day, every second round, it sits for about 6 s back where it started. At night it lies down, and once in 20 s
-   // rises on its front legs (up) to howl for about 4 s.
-   sd=(sm(ramp(u2,48.4,49.4))-sm(ramp(u2,54.6,55.6)))*(1-z),up=sm(ramp(v,5,6))-sm(ramp(v,10.6,11.6)),how=sm(ramp(v,5.8,6.4))-sm(ramp(v,9.8,10.4));
-  cr.position.set(lerp(.5*(w1-w2),.15,z),RH,ZC);cr.rotation.y=hd;
-  // L: how much it looks at home (th in its frame); S: sniffing, nose up
-  const L=sm(ramp(u,1,1.8))*(1-sm(ramp(u,4.2,5)))+sm(ramp(u,11.4,12.2))*(1-sm(ramp(u,13,13.6)))+sm(ramp(u,22,22.8))*(1-sm(ramp(u,25,25.6))),
-   th=Math.atan2(-Math.cos(hd),-Math.sin(hd)),S=(arc(ramp(u,6,8.5))+arc(ramp(u,25.6,27.8)))*(1-z),
-   yaw=lerp(clamp(L*th+(1-L)*(.3*Math.sin(t*.5)+.12*Math.sin(t*1.3)),-1.2,1.2),(1-how)*(.45*Math.sin(t*.31)+.2*Math.sin(t*.9)),z),
-   bob=.008*amp*(1-Math.cos(4*Math.PI*gp)),sway=lerp(.16*Math.sin(t*1.1)+.12*amp*Math.sin(2*Math.PI*gp),.05*Math.sin(t*.4),z+sd);
-  // the torso's height and pitch: sitting it rests on its haunches; lying, its belly is on the rock, and with the chest
-  // up its hips stay there
-  cyWildBone(M[0],null,lerp(.03*sd,0,z),lerp(lerp(.43-bob,.31,sd),lerp(.135,.25,up),z),0,.02*amp*Math.sin(2*Math.PI*gp),0,lerp(lerp(.015*Math.sin(t*.7),.6,sd),lerp(.03,.5,up),z),'YZX');
-  cyWildBone(M[1],M[0],.27,.05,0,0,yaw*.6,lerp(lerp(.78-.15*amp,.45,sd)+.35*S,lerp(.8,.45,up)+.42*how,z),'YZX');
-  cyWildBone(M[2],M[1],.17,0,0,.1*Math.sin(t*.37)*(1-z),yaw*.4,lerp(lerp(-.85,-1.15,sd)+.2*S+.04*S*Math.sin(t*23),lerp(lerp(-.93,-1.05,up),-.45,how),z),'YZX');
-  cyWildBone(M[3],M[2],.06,-.013,0,0,0,-z*how*(.24+.05*Math.sin(t*7)),'YZX');
-  for(const s of[1,-1]){const c=(((t+s*1.7)%5.3)+5.3)%5.3;cyWildBone(M[s>0?16:17],M[2],.005,.058,s*.034,s*.28,0,.15+.25*arc(ramp(c,0,.25))+.3*z*how,'YZX');} // a flick now and then; laid back to howl
-  // sitting or lying, the tail lies along the rock
-  cyWildBone(M[4],M[0],-.33,.05,0,0,sway,lerp(lerp(1-.12*amp,.35,sd),lerp(.9,.25,up),z),'YZX');
-  cyWildBone(M[5],M[4],-.2,0,0,0,sway*.6,lerp(lerp(.25,-.95,sd),lerp(-.9,-.75,up),z),'YZX');
-  // in the walk a paw stands still 62% of a cycle
-  for(let i=0;i<4;i++){const s=((gp+OFF[i])%1+1)%1,on=s<.62,rel=on?.31-s:-.31+.62*(s-.62)/.38,lift=on?0:Math.sin(Math.PI*(s-.62)/.38);
-   F.set(lerp(lerp(PW[i][0]+amp*STR*rel,PN[i][0],sd),lerp(PL[i][0],PU[i][0],up),z),.014+.06*amp*lift,lerp(lerp(PW[i][1],PN[i][1],sd),lerp(PL[i][1],PU[i][1],up),z));
-   if(i<2){A.set(.19,-.1,PW[i][1]*1.1).applyMatrix4(M[0]);cyWildReach(M[6+2*i],M[7+2*i],A,F,.2,.13,fwd);continue;}
-   const k=i-2,a3=lerp(lerp(.22+.5*lift*amp,1.35,sd),1.5,z);A.set(-.24,-.02,PW[i][1]).applyMatrix4(M[0]);H.set(F.x-.127*Math.sin(a3),F.y+.127*Math.cos(a3),F.z);
-   cyWildLink(M[12+3*k],cyWildReach(M[10+3*k],M[11+3*k],A,H,.19,.2,fwd),F,fwd);}
-  rig.pose(M);cr.updateMatrix();C.SUBJ.coyote.p.copy(P.set(.13,0,0).applyMatrix4(M[1])).applyMatrix4(cr.matrix).applyMatrix4(g.matrixWorld); // the top of its neck: at 400 mm the frame holds its head and its chest
- }
- let lt=NaN,ls=NaN;pose(0);
- return{at(t){if(t===lt&&LIT.sleep===ls)return;lt=t;ls=LIT.sleep;pose(t);}};}
-
+ [[-.85,.12,.6,.16],[.95,.1,.66,.13],[2.05,.09,.35,.14],[-1.2,.08,.2,.11]].forEach(([x,y,z,r],i)=>rp.push([C.bands(new T.DodecahedronGeometry(r,0).scale(1,.75,1),11+i,y),at(x,z,V(1,1,1),i*1.7).setPosition(x,y,ZC+z)]));
+ const m=wadd(g,joinGeo(rp),C.rockM);m.userData.what='the ridge';}
 // A climber. She climbs the crack in 2 min, lowers off, chalks up and starts again; from dusk she sits on the ledge,
 // headlamp on. Bones: 0 pelvis, 1 chest, 2 head, 3-6 arms (upper arm, forearm; left, right), 7-12 legs (thigh, shin,
 // foot; left, right), 13 the rope to the anchor.
@@ -3887,11 +3892,11 @@ function cyClimber(g,C){
   const rock=[[sg,new T.Matrix4()],[lg,new T.Matrix4()]];
   // anchor and rope, clear of the bulging hard layers
   const ap=[],grey=()=>0x9c9fa3;
-  for(const s of[1,-1])ap.push([cyWildPaint(new T.BoxGeometry(.022,.04,.012),grey,0),new T.Matrix4().makeTranslation(AX+s*.07,AY+.03,face(AX+s*.07,AY+.03)+.006)]);
-  ap.push([cyWildPaint(cyWildRod(V(AX+.07,AY+.015,RP.z-.01),V(AX,RP.y+.012,RP.z),.0045),()=>0xe07a1e,0)],[cyWildPaint(cyWildRod(V(AX-.07,AY+.015,RP.z-.01),V(AX,RP.y+.012,RP.z),.0045),()=>0xe07a1e,0)]);
-  ap.push([cyWildPaint(new T.TorusGeometry(.014,.003,4,8),grey,0),new T.Matrix4().makeTranslation(RP.x,RP.y+.004,RP.z)]);
+  for(const s of[1,-1])ap.push([kitPaint(new T.BoxGeometry(.022,.04,.012),grey,0),new T.Matrix4().makeTranslation(AX+s*.07,AY+.03,face(AX+s*.07,AY+.03)+.006)]);
+  ap.push([kitPaint(kitRod(V(AX+.07,AY+.015,RP.z-.01),V(AX,RP.y+.012,RP.z),.0045),()=>0xe07a1e,0)],[kitPaint(kitRod(V(AX-.07,AY+.015,RP.z-.01),V(AX,RP.y+.012,RP.z),.0045),()=>0xe07a1e,0)]);
+  ap.push([kitPaint(new T.TorusGeometry(.014,.003,4,8),grey,0),new T.Matrix4().makeTranslation(RP.x,RP.y+.004,RP.z)]);
   const rq=[RP,...[3.6,2.4,1.2,.3].map(y=>{const x=lerp(RX,AX,y/AY);return V(x,y,face(x,y,0)+.07);}),V(RX,.015,face(RX,0,0)+.04)];
-  for(let i=0;i+1<rq.length;i++){ap.push([cyWildPaint(cyWildRod(rq[i],rq[i+1],.0065),()=>0xc8262a,.05)]);if(i)ap.push([cyWildPaint(new T.SphereGeometry(.0065,5,4),()=>0xc8262a,0),new T.Matrix4().makeTranslation(rq[i].x,rq[i].y,rq[i].z)]);}
+  for(let i=0;i+1<rq.length;i++){ap.push([kitPaint(kitRod(rq[i],rq[i+1],.0065),()=>0xc8262a,.05)]);if(i)ap.push([kitPaint(new T.SphereGeometry(.0065,5,4),()=>0xc8262a,0),new T.Matrix4().makeTranslation(rq[i].x,rq[i].y,rq[i].z)]);}
   const m=wadd(g,joinGeo([[C.bands(joinGeo(rock),23),new T.Matrix4()],...ap.map(([q,x])=>[q,x||new T.Matrix4()])]),C.rockM);m.userData.what='the cliff face';}
 
  // her body, about 0.9 m tall, facing +z in her own frame (her left is +x)
@@ -3899,30 +3904,30 @@ function cyClimber(g,C){
   mx=(x,y,z,rx=0,ry=0,rz=0)=>new T.Matrix4().compose(V(x,y,z),new T.Quaternion().setFromEuler(new T.Euler(rx,ry,rz)),V(1,1,1)),
   ball=(w,hh,d,n=8)=>new T.SphereGeometry(1,n,Math.max(4,n*.75|0)).scale(w,hh,d),
   RED=0xc9302c,PANT=0x3b4759,HARN=0x24272e,SKIN=0xd8a07c,ROPE=0xc8262a,col=c=>()=>c;
- part(0,cyWildPaint(ball(.058,.052,.042),col(PANT),.08,1));
- part(0,cyWildPaint(new T.CylinderGeometry(.061,.061,.024,10).scale(1,1,.78),col(HARN),.05,2),mx(0,.028,0)); // harness
- part(0,cyWildPaint(new T.SphereGeometry(.014,6,4),col(ROPE),.05,3),mx(0,.008,.05)); // knot
- part(0,cyWildPaint(new T.CylinderGeometry(.022,.019,.042,8),(m,n)=>n.y>.6?0xeeeeea:0x2a7f86,.06,4),mx(0,.012,-.056)); // chalk bag
- for(const s of[1,-1])part(0,cyWildPaint(new T.BoxGeometry(.008,.032,.016),col(s>0?0xd8d8d8:0xe07a1e),0),mx(s*.06,0,.01)); // gear
- part(1,cyWildLoft([[-.035,.052,.038],[.04,.056,.04],[.12,.068,.046],[.185,.078,.044],[.225,.062,.036],[.25,.03,.022]].map(([y,w,d])=>Array.from({length:8},(_,i)=>V(Math.sin(i*Math.PI/4)*w,y,Math.cos(i*Math.PI/4)*d))),()=>RED,.1,5));
- for(const s of[1,-1])part(1,cyWildPaint(new T.SphereGeometry(.026,8,6),col(RED),.08,6),mx(s*.074,.205,0));
- part(1,cyWildPaint(cyWildRod(V(0,.22,0),V(0,.265,0),.02,.018),col(SKIN),.05,7));
- part(2,cyWildPaint(ball(.042,.05,.046,10),col(SKIN),.05,8),mx(0,.055,.005));
- part(2,cyWildPaint(ball(.044,.045,.04,10),col(0x5a3520),.08,19),mx(0,.058,-.013)); // hair
- part(2,cyWildPaint(new T.SphereGeometry(.056,12,6,0,Math.PI*2,0,Math.PI*.52),col(0xf0c22a),.06,9),mx(0,.07,-.002)); // the helmet
- part(2,cyWildPaint(new T.CylinderGeometry(.0575,.0575,.009,12,1,true),col(0x222222),0),mx(0,.068,-.002)); // lamp strap
- part(2,cyWildPaint(new T.BoxGeometry(.026,.018,.012),col(0x333333),0),mx(0,.07,.056));
- for(const s of[1,-1])part(2,cyWildPaint(new T.SphereGeometry(.005,5,4),col(0x2a1a12),0),mx(s*.016,.058,.044));
- part(2,cyWildPaint(cyWildRod(V(0,.05,-.045),V(0,-.01,-.06),.013,.007),col(0x5a3520),.08,10)); // ponytail
+ part(0,kitPaint(ball(.058,.052,.042),col(PANT),.08,1));
+ part(0,kitPaint(new T.CylinderGeometry(.061,.061,.024,10).scale(1,1,.78),col(HARN),.05,2),mx(0,.028,0)); // harness
+ part(0,kitPaint(new T.SphereGeometry(.014,6,4),col(ROPE),.05,3),mx(0,.008,.05)); // knot
+ part(0,kitPaint(new T.CylinderGeometry(.022,.019,.042,8),(m,n)=>n.y>.6?0xeeeeea:0x2a7f86,.06,4),mx(0,.012,-.056)); // chalk bag
+ for(const s of[1,-1])part(0,kitPaint(new T.BoxGeometry(.008,.032,.016),col(s>0?0xd8d8d8:0xe07a1e),0),mx(s*.06,0,.01)); // gear
+ part(1,kitLoft([[-.035,.052,.038],[.04,.056,.04],[.12,.068,.046],[.185,.078,.044],[.225,.062,.036],[.25,.03,.022]].map(([y,w,d])=>Array.from({length:8},(_,i)=>V(Math.sin(i*Math.PI/4)*w,y,Math.cos(i*Math.PI/4)*d))),()=>RED,.1,5));
+ for(const s of[1,-1])part(1,kitPaint(new T.SphereGeometry(.026,8,6),col(RED),.08,6),mx(s*.074,.205,0));
+ part(1,kitPaint(kitRod(V(0,.22,0),V(0,.265,0),.02,.018),col(SKIN),.05,7));
+ part(2,kitPaint(ball(.042,.05,.046,10),col(SKIN),.05,8),mx(0,.055,.005));
+ part(2,kitPaint(ball(.044,.045,.04,10),col(0x5a3520),.08,19),mx(0,.058,-.013)); // hair
+ part(2,kitPaint(new T.SphereGeometry(.056,12,6,0,Math.PI*2,0,Math.PI*.52),col(0xf0c22a),.06,9),mx(0,.07,-.002)); // the helmet
+ part(2,kitPaint(new T.CylinderGeometry(.0575,.0575,.009,12,1,true),col(0x222222),0),mx(0,.068,-.002)); // lamp strap
+ part(2,kitPaint(new T.BoxGeometry(.026,.018,.012),col(0x333333),0),mx(0,.07,.056));
+ for(const s of[1,-1])part(2,kitPaint(new T.SphereGeometry(.005,5,4),col(0x2a1a12),0),mx(s*.016,.058,.044));
+ part(2,kitPaint(kitRod(V(0,.05,-.045),V(0,-.01,-.06),.013,.007),col(0x5a3520),.08,10)); // ponytail
  for(const s of[0,1]){
-  part(3+2*s,cyWildPaint(cyWildRod(V(0,.012,0),V(0,-.14,0),.022,.018,7),col(RED),.08,11));
-  part(4+2*s,cyWildPaint(cyWildRod(V(0,.01,0),V(0,-.11,0),.018,.014,7),col(RED),.08,12));part(4+2*s,cyWildPaint(ball(.017,.03,.011,6),col(SKIN),.05,13),mx(0,-.128,0));
-  part(7+3*s,cyWildPaint(cyWildRod(V(0,.02,0),V(0,-.21,0),.034,.026,8),col(PANT),.08,14));
-  part(7+3*s,cyWildPaint(new T.TorusGeometry(.036,.007,4,10).rotateX(Math.PI/2),col(HARN),.05,15),mx(0,-.03,0)); // a leg loop
-  part(8+3*s,cyWildPaint(cyWildRod(V(0,.012,0),V(0,-.2,0),.026,.018,7),col(PANT),.08,16));
-  part(9+3*s,cyWildPaint(ball(.022,.055,.026),(m,n)=>n.z>.45?0x30333a:n.z<-.5?0x1c1c1c:0xd8b23a,.06,17),mx(0,-.045,-.012));} // shoe
- part(13,cyWildPaint(new T.CylinderGeometry(.0065,.0065,1,5).translate(0,.5,0),col(ROPE),.05,18));
- const rig=cyWildRig(g,parts,wm(0xffffff,{vertexColors:true}),new T.Sphere(V(0,2.6,.9),3.2));
+  part(3+2*s,kitPaint(kitRod(V(0,.012,0),V(0,-.14,0),.022,.018,7),col(RED),.08,11));
+  part(4+2*s,kitPaint(kitRod(V(0,.01,0),V(0,-.11,0),.018,.014,7),col(RED),.08,12));part(4+2*s,kitPaint(ball(.017,.03,.011,6),col(SKIN),.05,13),mx(0,-.128,0));
+  part(7+3*s,kitPaint(kitRod(V(0,.02,0),V(0,-.21,0),.034,.026,8),col(PANT),.08,14));
+  part(7+3*s,kitPaint(new T.TorusGeometry(.036,.007,4,10).rotateX(Math.PI/2),col(HARN),.05,15),mx(0,-.03,0)); // a leg loop
+  part(8+3*s,kitPaint(kitRod(V(0,.012,0),V(0,-.2,0),.026,.018,7),col(PANT),.08,16));
+  part(9+3*s,kitPaint(ball(.022,.055,.026),(m,n)=>n.z>.45?0x30333a:n.z<-.5?0x1c1c1c:0xd8b23a,.06,17),mx(0,-.045,-.012));} // shoe
+ part(13,kitPaint(new T.CylinderGeometry(.0065,.0065,1,5).translate(0,.5,0),col(ROPE),.05,18));
+ const rig=kitRig(g,parts,wm(0xffffff,{vertexColors:true}),new T.Sphere(V(0,2.6,.9),3.2));
  const lm=add(g,new T.CylinderGeometry(.009,.009,.006,10),lamp(std(0x3a3a3a,{roughness:.4}),0,0xfff1d6,3));lm.matrixAutoUpdate=false; // the headlamp's glass
  const LOFF=new T.Matrix4().compose(V(0,.07,.063),new T.Quaternion().setFromAxisAngle(V(1,0,0),Math.PI/2),V(1,1,1));
 
@@ -3933,10 +3938,10 @@ function cyClimber(g,C){
   mix=(o,a,b,f)=>{for(const n of MK)o[n]=lerp(a[n],b[n],f);o.p.lerpVectors(a.p,b.p,f);
    for(const n of MV)for(const i of[0,1])o[n][i].lerpVectors(a[n][i],b[n][i],f);return o;},
   tie=V(),grip=V(),tmp=V(),tm2=V(),M=Array.from({length:14},()=>new T.Matrix4()),q=new T.Quaternion(),E=new T.Euler(),one=V(1,1,1),up=V(0,1,.2);
- const step=(o,i,a,b,f)=>{o.ank[i].lerpVectors(a[0],b[0],f);o.toe[i].lerpVectors(a[1],b[1],f);o.ank[i].z+=.06*cyWildArc(f);o.toe[i].z+=.06*cyWildArc(f);};
+ const step=(o,i,a,b,f)=>{o.ank[i].lerpVectors(a[0],b[0],f);o.toe[i].lerpVectors(a[1],b[1],f);o.ank[i].z+=.06*kitArc(f);o.toe[i].z+=.06*kitArc(f);};
  // a rope grip above the knot of a pelvis at p (i: 0 left hand, 1 right)
  const ropeGrip=(p,i,o)=>{tie.set(p.x,p.y+.008,p.z-.05);return o.copy(RP).sub(tie).normalize().multiplyScalar(.17+.06*i).add(tie).setX(o.x+(i?.02:-.02));};
- function climb(t,o){const u=((t%150)+150)%150,ramp=cyWildRamp,arc=cyWildArc;
+ function climb(t,o){const u=((t%150)+150)%150,ramp=kitRamp,arc=kitArc;
   o.yaw=Math.PI;o.roll=o.cy=o.hy=0;o.pitch=.12;o.cp=.1;o.hp=-.15+.12*Math.sin(t*.7);
   o.elb[0].set(-.6,-.8,.3);o.elb[1].set(.6,-.8,.3);o.kn[0].set(-.7,.1,.7);o.kn[1].set(.7,.1,.7); // elbows down and out, knees out from the rock
   if(u<120){ // each move, 8 s: left foot up, right foot up, stand up, right hand up, left hand up, rest
@@ -3978,19 +3983,18 @@ function cyClimber(g,C){
     if(c<.5)R.ank[i].lerpVectors(H.ank[i],tmp,2*c);else R.ank[i].lerpVectors(tmp,Nt.ank[i],2*c-1);
     R.toe[i].copy(R.ank[i]).add(tmp.subVectors(H.toe[i],H.ank[i]).lerp(tm2.subVectors(Nt.toe[i],Nt.ank[i]),c));}}
   M[0].compose(R.p,q.setFromEuler(E.set(R.pitch,R.yaw,R.roll,'YXZ')),one);
-  cyWildBone(M[1],M[0],0,.03,0,R.cp,R.cy,0,'YXZ');cyWildBone(M[2],M[1],0,.25,0,R.hp,R.hy,0,'YXZ');
+  kitBone(M[1],M[0],0,.03,0,R.cp,R.cy,0,'YXZ');kitBone(M[2],M[1],0,.25,0,R.hp,R.hy,0,'YXZ');
   for(const i of[0,1]){const s=i?-1:1;
-   cyWildReach(M[3+2*i],M[4+2*i],sh.set(s*.085,.215,0).applyMatrix4(M[1]),R.hand[i],.14,.15,R.elb[i]);
-   cyWildLink(M[9+3*i],cyWildReach(M[7+3*i],M[8+3*i],hp.set(s*.048,-.02,0).applyMatrix4(M[0]),R.ank[i],.21,.2,R.kn[i]),R.toe[i],up);}
+   kitReach(M[3+2*i],M[4+2*i],sh.set(s*.085,.215,0).applyMatrix4(M[1]),R.hand[i],.14,.15,R.elb[i]);
+   kitLink(M[9+3*i],kitReach(M[7+3*i],M[8+3*i],hp.set(s*.048,-.02,0).applyMatrix4(M[0]),R.ank[i],.21,.2,R.kn[i]),R.toe[i],up);}
   tie.set(0,.008,.05).applyMatrix4(M[0]);tmp.subVectors(RP,tie);const l=tmp.length();M[13].compose(tie,q.setFromUnitVectors(Y,tmp.normalize()),sc.set(1,l,1));
   rig.pose(M);lm.matrix.multiplyMatrices(M[2],LOFF);lm.matrixWorldNeedsUpdate=true;
   C.SUBJ.climber.p.set(0,.2,0).applyMatrix4(M[1]).applyMatrix4(g.matrixWorld);} // high on her back by day, her chest at night: at 400 mm the frame holds her head and her shoulders
  const sc=V();let lt=NaN,ls=NaN;pose(0);
  return{at(t){if(t===lt&&LIT.sleep===ls)return;lt=t;ls=LIT.sleep;pose(t);}};}
-/* ---------- Canyon road: the cactus flower, the horned lizard, the succulent and the scorpion ---------- */
+/* ---------- Canyon road: the cactus flower, the horned lizard's rock, the succulent and the scorpion's rock ---------- */
 // The macro lens sees about 9 cm from half a metre, so these are life size and finely built. Each rock is about
-// 0.85 m tall: the tripod at home cannot tilt much lower. An animal is one mesh whose vertices follow its bones
-// (cyMacroSkin), so its limbs cost no draw calls; only the lizard's eyes are a second mesh.
+// 0.85 m tall: the tripod at home cannot tilt much lower. The lizard and the scorpion are models (parts/models/).
 
 // col(c,x,y,z,i) sets the colour c of face i, centred at x,y,z; returns g non-indexed
 function cyMacroPaint(g,col){
@@ -4006,25 +4010,12 @@ function cyMacroGrad(g,a,b,y0,y1){const p=g.attributes.position,c=new Float32Arr
  g.setAttribute('color',new T.BufferAttribute(c,3));return g;}
 const cyMacroRnd=s=>()=>(s=s*16807%2147483647)/2147483647;
 // radius r0 at a, r1 at b; open: no end caps
-const cyMacroSeg=(a,b,r0,r1,n=5,open)=>cyWildRod(a,b,r0,r1,n,open);
-// g mirrored in x, its faces turned back to face out
-function cyMacroMirror(g){g=(g.index?g.toNonIndexed():g.clone()).scale(-1,1,1);
- for(const k in g.attributes){const a=g.attributes[k],s=a.itemSize,r=a.array;for(let i=0;i<a.count;i+=3)for(let q=0;q<s;q++){const t=r[(i+1)*s+q];r[(i+1)*s+q]=r[(i+2)*s+q];r[(i+2)*s+q]=t;}}
- g.computeVertexNormals();return g;}
+const cyMacroSeg=(a,b,r0,r1,n=5,open)=>kitRod(a,b,r0,r1,n,open);
 // a three-sided spike: base radius 1 at y=0, point at y=1, open base
 function cyMacroSpike(){const b=[0,1,2].map(i=>[Math.cos(i*2.094),0,Math.sin(i*2.094)]),pos=[];
  for(let i=0;i<3;i++){const a=b[i],c=b[(i+1)%3];pos.push(...c,...a,0,1,0);}
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.computeVertexNormals();return g;}
 function cyMacroGeo(pos,idx){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();return g;}
-// Rows along z, back to front: [z, half width, back height over the side edge, belly depth under it, side edge
-// height, sideways shift]. A row of zero size closes an end; nc: faces across. only: 1 the half over the side edge
-// alone, -1 the half under it.
-function cyMacroShell(rows,nc,pw=.6,only=0){
- const pos=[],idx=[],n=nc+1;
- for(const s of only?[only]:[1,-1])rows.forEach(([z,w,ht,hb,e,xo=0])=>{for(let k=0;k<n;k++){const u=k/nc*2-1,f=Math.pow(Math.max(0,1-u*u),pw);pos.push(xo+u*w,e+(s>0?ht:-hb)*f,z);}});
- const bt=only?0:rows.length*n;
- for(let j=0;j<rows.length-1;j++)for(let k=0;k<nc;k++){const a=j*n+k,b=a+1,c=a+n,d=c+1;if(only>=0)idx.push(a,c,b,b,c,d);if(only<=0)idx.push(bt+a,bt+b,bt+c,bt+b,bt+d,bt+c);}
- return cyMacroGeo(pos,idx);}
 // surface height under x,z in the mesh's frame (it is not in the scene)
 const cyMacroRay=new T.Raycaster(),cyMacroDown=V(0,-1,0);
 function cyMacroY(m,x,z){cyMacroRay.set(V(x,5,z),cyMacroDown);const h=cyMacroRay.intersectObject(m,false)[0];return h?h.point.y:0;}
@@ -4067,11 +4058,6 @@ function cyMacroStones(s,y,seed){const pal=[0xd9b98e,0xb4552e,0x9a4428,0xcf9f70,
   parts.push([cyMacroTint(g,pal[Math.floor(h*pal.length)],seed+i,.25),new T.Matrix4().makeTranslation(x,y(x,z)+r*.25,z)
    .multiply(new T.Matrix4().makeScale(r,r*(.45+.3*h),r*(.7+.5*hash3(i,seed,4)))).multiply(new T.Matrix4().makeRotationFromEuler(new T.Euler(h*6,hash3(i,seed,2)*6,hash3(i,seed,3)*6)))]);});
  return joinGeo(parts);}
-// parts: [[coloured geometry, bone], ...], posed by M (cyWildRig); returns the function that poses them
-const cyMacroSkin=(parent,parts,mat,M)=>{const r=cyWildRig(parent,parts.map(([g,b])=>[b,g]),mat);return()=>r.pose(M);};
-// m.copy(parent).multiply(cyMacroTR(x,y,z,rx,ry,rz)): a child bone at x,y,z, turned in order YXZ (a shared matrix)
-const cyMacroE=new T.Euler(0,0,0,'YXZ'),cyMacroQ=new T.Quaternion(),cyMacroS=V(1,1,1),cyMacroP=V(),cyMacroMx=new T.Matrix4();
-function cyMacroTR(x,y,z,rx=0,ry=0,rz=0,s=1){return cyMacroMx.compose(cyMacroP.set(x,y,z),cyMacroQ.setFromEuler(cyMacroE.set(rx,ry,rz)),cyMacroS.setScalar(s));}
 
 /* the cactus flower */
 // a stem on y=0, n ribs; ar: areoles [place, outward direction] along each ridge
@@ -4164,65 +4150,14 @@ function cyCactus(g,C){
    pm.setMatrixAt(i,M.compose(pp,qa,V(e.w*k,e.l*k,(e.l+e.w)/2*k)));});
   pm.instanceMatrix.needsUpdate=true;}};}
 
-/* the horned lizard */
-// linear lookup in [x, value] points
-const cyMacroLin=(pts,x)=>{let i=0;while(i<pts.length-2&&x>pts[i+1][0])i++;const[a,u]=pts[i],[b,v]=pts[i+1];return lerp(u,v,clamp((x-a)/(b-a),0,1));};
-// The horned lizard in mm, facing +z, belly on y=0. Parts are built in their bone's frame: 0 body, 1 head (from the
-// neck), 2-5 legs (from shoulder or hip; 2 and 4 on +x), 6 tail (from its base), 7 lower jaw (in the head's frame;
-// it turns about hinge, at the back of the mouth).
-function cyLizardModel(){
- const parts=[],W=[[-27,0],[-25,4.6],[-21,9],[-15,13.6],[-8,16.6],[-1,17.4],[4,15.2],[8,11.5],[11,7.5],[12.5,0]],
-  H=[[-27,0],[-25,2],[-21,4],[-15,6.2],[-8,7.6],[-1,8],[4,7.4],[8,6.4],[11,5],[12.5,0]],E=[[-27,2.4],[8,2.6],[12.5,3.4]];
- const top=(x,z)=>{const w=cyMacroLin(W,z),u=Math.min(1,Math.abs(x)/w);return cyMacroLin(E,z)+cyMacroLin(H,z)*Math.pow(1-u*u,.6);};
- // back blotches and spine stripe
- const BL=[[5.5,-17,3],[9,-8,3.8],[8,1.5,3.6],[4.6,8.4,3.2]];
- const skin=(c,x,y,z,i)=>{c.setHex(y<cyMacroLin(E,z)-.1?0xe6d8bc:0xc99f6e);
-  if(y>=cyMacroLin(E,z)-.1){for(const[bx,bz,r]of BL){const d=Math.hypot(Math.abs(x)-bx,(z-bz)*1.15);if(d<r){c.setHex(0x5e4232);break;}if(d<r+1.5&&z<bz){c.setHex(0xe4cea0);break;}}
-   if(Math.abs(x)<1.4&&z<9)c.setHex(0xdcc69c);}
-  c.multiplyScalar(1+.16*(hash3(i,7,9)-.5));};
- const rows=[-27,-25,-23,-21,-18,-15,-11.5,-8,-4.5,-1,1.5,4,6,8,9.5,11,12.5].map(z=>[z,cyMacroLin(W,z),cyMacroLin(H,z),z<-26||z>12?0:z<-24?1.6:2,cyMacroLin(E,z)]);
- parts.push([cyMacroPaint(cyMacroShell(rows,12),skin),0]);
- const spike=(a,dir,l,r,hex,b=0)=>{const m=new T.Matrix4().compose(a,new T.Quaternion().setFromUnitVectors(Y,dir.normalize()),V(r,l,r));parts.push([cyMacroGrad(cyMacroSpike(),hex,0xefe2c4,0,1).applyMatrix4(m),b]);};
- // spiny scales on the back, and a fringe on each side
- for(let z=-20,j=0;z<8;z+=3.4,j++)for(const u of[.2,.46,.7])for(const s of[-1,1]){const x=s*(u+(j%2?.06:0))*cyMacroLin(W,z);
-  spike(V(x,top(x,z)-.3,z),V(s*.3*u,1,-.55),1.6+.7*(1-u),.7,0x8a6a48);}
- for(let z=-21;z<9;z+=2.5)for(const s of[-1,1]){const w=cyMacroLin(W,z),e=cyMacroLin(E,z);
-  spike(V(s*(w-.6),e+.1,z),V(s,.05,-.35),2.1+.6*Math.sin(z),.75,0xb08c60);spike(V(s*(w-2.2),e+1.4,z+1.2),V(s,.5,-.4),1.4,.6,0xb08c60);}
- const HW=[[-1.5,0],[0,8.8],[2.5,11.2],[5,10.8],[8,9],[11,6.4],[13.5,3.8],[14.8,0]],HT=[[-1.5,0],[0,2.9],[2.5,3.1],[5,2.9],[8,2.5],[11,1.9],[13.5,1.2],[14.8,0]],
-  HB=[[-1.5,0],[0,3.2],[2.5,3.4],[5,3.2],[8,2.7],[11,2],[13.5,1.2],[14.8,0]],HE=[[-1.5,1.6],[0,1.6],[8,1.2],[14.8,.7]],EY=[8.2,2.5,6.6];
- const head=(c,x,y,z,i)=>{const e=cyMacroLin(HE,z),u=Math.abs(x)/Math.max(1,cyMacroLin(HW,z));
-  const de=Math.hypot(Math.abs(x)-EY[0],y-EY[1],z-EY[2]);
-  c.setHex(de<2.3?0xe8dcc0:y<e-.3?0xe2d2b2:Math.abs(y-e)<.5&&z>3?0x5a4232:de<4.2&&z<EY[2]&&y<EY[1]+.5?0x5e4434:z>11?0xd6b888:0xc69a68);c.multiplyScalar(1+.14*(hash3(i,5,9)-.5));};
- // the head's top and throat, and the lower jaw from JZ, the back of the mouth
- const HZ=[-1.5,-.5,.8,2.5,4,5,6.5,8,9.5,11,12.5,13.5,14.8],JZ=2.5,hr=z=>[z,cyMacroLin(HW,z),cyMacroLin(HT,z),cyMacroLin(HB,z),cyMacroLin(HE,z)];
- parts.push([cyMacroPaint(cyMacroShell(HZ.map(hr),10,.35,1),head),1],[cyMacroPaint(cyMacroShell(HZ.filter(z=>z<=JZ).map(hr),10,.35,-1),head),1],
-  [cyMacroPaint(cyMacroShell(HZ.filter(z=>z>=JZ).map(hr),10,.35,-1),head),7]);
- // inside the mouth, along the line of the lips: its pale roof on the head, its floor and tongue on the jaw
- const lips=HZ.filter(z=>z>=JZ).map(z=>[cyMacroLin(HW,z),cyMacroLin(HE,z),z]),mouth=(up,hex,b)=>{const pos=[];
-  for(let i=0;i+1<lips.length;i++){const[w0,e0,z0]=lips[i],[w1,e1,z1]=lips[i+1],a=[-w0,e0,z0],c=[w0,e0,z0],d=[w1,e1,z1],f=[-w1,e1,z1];pos.push(...(up?[...a,...f,...d,...a,...d,...c]:[...a,...c,...d,...a,...d,...f]));}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.computeVertexNormals();parts.push([cyMacroTint(g,hex,20+b,.08),b]);};
- mouth(false,0xc4978a,1);mouth(true,0xa86f64,7);
- parts.push([cyMacroTint(new T.SphereGeometry(1,6,4).scale(1.8,.5,3.2).translate(0,cyMacroLin(HE,7.5)+.2,7.5),0x9a5550,14),7]);
- const horn=(a,b,r)=>{const l=a.distanceTo(b),c=new T.ConeGeometry(r,l,5,1);c.translate(0,l/2,0);cyMacroGrad(c,0xa07a50,0xf2e6cc,0,l);
-  parts.push([c.applyMatrix4(new T.Matrix4().compose(a,new T.Quaternion().setFromUnitVectors(Y,b.clone().sub(a).normalize()),V(1,1,1))),1]);};
- for(const s of[-1,1]){
-  for(const[a,b,r]of[[[2.4,3.6,1.2],[4.4,8.2,-7.4],1.35],[[5.6,3.3,1.8],[9.6,6.4,-4.6],1.1],[[7.6,2.7,2.6],[12.4,4.4,-2.4],.95],[[9.4,1.8,3.6],[13.8,2.4,.2],.8],[[7.4,3.4,7.6],[8.8,5,6],.5]])horn(V(s*a[0],a[1],a[2]),V(s*b[0],b[1],b[2]),r);
-  for(const[a,b]of[[[9.8,-.2,5.5],[12.4,-.7,4.4]],[[8.8,-.8,8.5],[11,-1.4,7.8]],[[6.8,-1.1,11.2],[8.6,-1.7,11]]])spike(V(s*a[0],a[1],a[2]),V(s*(b[0]-a[0]),b[1]-a[1],b[2]-a[2]),Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]),.5,0xa07a50,7);}
- const eyes=[-1,1].map(s=>[cyMacroTint(new T.IcosahedronGeometry(1.3,1).translate(s*EY[0],EY[1],EY[2]),0xffffff,3,.1),1]);
- const leg=(segs,toes,b)=>{const lp=[];
-  for(const[a,c,r0,r1]of segs){lp.push([cyMacroTint(cyMacroSeg(V(...a),V(...c),r0,r1,5),0xbf9668,b),new T.Matrix4()]);}
-  const k=segs[0][1],w=segs[1][1];lp.push([cyMacroTint(new T.IcosahedronGeometry(segs[0][3]*1.05,0),0xb89062,b+1),new T.Matrix4().makeTranslation(...k)]);
-  toes.forEach(([an,l],i)=>lp.push([cyMacroGrad(cyMacroSeg(V(0,0,0),V(Math.cos(an)*l,-.2,Math.sin(an)*l),.55,.18,3,true),0xb08a5e,0x4a3424,0,-.2),new T.Matrix4().makeTranslation(w[0],w[1]-.3,w[2])]));
-  const g=joinGeo(lp);parts.push([g,b]);parts.push([cyMacroMirror(g),b+1]);};
- leg([[[0,0,0],[5.5,.6,1.4],2.1,1.6],[[5.5,.6,1.4],[8.4,-2.2,3.2],1.6,1.15]],[[-.3,1.8],[.15,2.8],[.55,3.4],[.95,3],[1.35,2]],2);
- leg([[[0,0,0],[6.4,.8,-2],2.5,1.9],[[6.4,.8,-2],[9.6,-2.3,-4.8],1.7,1.15]],[[-.2,2],[-.6,3.2],[-1,4],[-1.4,3.4],[-1.8,2.2]],4);
- const tail=(c,x,y,z,i)=>{c.setHex(y<-.2+(z+27)*.07-1.9?0xe2d4b6:((z+40)%5)<1.7?0x6c4e38:0xc99f6e);c.multiplyScalar(1+.14*(hash3(i,6,9)-.5));};
- parts.push([cyMacroPaint(cyMacroShell([[-27,0,0,0,-2.1,1.6],[-24,.9,.6,.5,-2,1.5],[-20,1.6,1,.7,-1.7,1.2],[-15,2.4,1.4,.9,-1.3,.6],[-10,3.2,1.8,1.1,-.8,0],[-5,4.1,2.2,1.3,-.4,-.3],[0,5,2.6,1.5,0,-.2],[3,4.8,2.4,1.4,0,0],[4,0,0,0,0,0]],6),tail),6]);
- for(const z of[-5,-10,-15])for(const s of[-1,1])spike(V(s*cyMacroLin([[-15,2.2],[-5,3.9]],z),cyMacroLin([[-15,-1.3],[-5,-.4]],z),z),V(s,.1,-.4),1.3,.5,0xb08c60,6);
- return{parts,eyes,hinge:[cyMacroLin(HE,JZ),JZ]};}
-// The lizard (8 cm) basks near the cap's back edge, so the canyon shows behind its head. After sunset it climbs down
-// into the hollow under the cap's worn edge.
-function cyLizard(g,C){
+/* the horned lizard's rock */
+// The lizard's rock, built into g: a low rock with a cap on it whose front edge is worn into a hollow. Returns the
+// lizard's way to bed, K ([progress, x, y, z, turn, tilt] in g's frame, for a lizard that faces +z: its basking spot
+// near the cap's back edge, so the canyon shows behind its head, then the cap's front edge, down its face head first
+// and into the hollow); its day's steps, DM: {s (start in a DC s cycle), x, z (its step in g's frame, to its own
+// side), r (its turn), y (how much higher the rock is there), n (the strides it takes to get there)}; DC; and DS, how
+// long a step takes.
+function cyLizardRock(g,C){
  const fw=a=>sm((Math.cos(a)-.45)/.35),day=V(.012,0,-.052);
  const low=cyMacroRock(C,.5,.32,53,[[-.03,1.18],[.07,1.05],[.4,.9],[.44,.9],[.455,1.02],[.69,1],[.705,.9],[.775,.89],[.787,.97],[.8,.95]],{cx:0,cz:.05,talus:3,rough:()=>.0015});
  const cap=cyMacroRock(C,.36,.16,57,[[.79,.6],[.8,.62],[.82,.64],[.824,1],[.868,1],[.877,.93]],{x:-.025,z:-.04,cx:.01,cz:-.05,side:(a,y,k)=>y<.822?k-.3*fw(a):k,
@@ -4232,41 +4167,15 @@ function cyLizard(g,C){
  cyMacroRay.set(V(-.01,.812,lip-.02),cyMacroDown);const fy=cyMacroRay.intersectObject(probe,false)[0].point.y; // the hollow's floor
  const R=cyMacroRnd(29),st=[];for(let i=0;i<16;i++){const x=(R()-.5)*.36,z=lip+.03+R()*.08;if(Math.abs(x)>.06)st.push([x,z,R()<.7?.0015+.002*R():.004+.005*R()]);}
  wadd(g,joinGeo([[probe.geometry,new T.Matrix4()],[cyMacroStones(st,ty,8),new T.Matrix4()]]),C.rockM);
- const L=cyLizardModel(),M=[...Array(8)].map(()=>new T.Matrix4()),tm=new T.Matrix4(),[JY,JZ]=L.hinge;
- const lz=new T.Group();lz.rotation.order='YXZ';lz.scale.setScalar(.00105);g.add(lz);
- const body=cyMacroSkin(lz,L.parts,wm(0xffffff,{vertexColors:true,roughness:.8}),M),eyes=cyMacroSkin(lz,L.eyes,wm(0x1c140e,{roughness:.12}),M);
  // the way to bed, head first: [progress, x, y, z, turn, tilt] in g's frame
  const K=[[0,day.x,ty(day.x,day.z),day.z,-1.05,0],[.3,0,ty(0,lip-.016),lip-.016,0,0],[.55,0,.848,lip+.008,0,1.45],
-  [.78,-.008,fy,lip+.014,-Math.PI/2,0],[1,-.014,fy,lip-.027,-Math.PI/2,0]],D=[0];
-
- for(let i=1;i<K.length;i++)D.push(D[i-1]+Math.hypot(K[i][1]-K[i-1][1],K[i][2]-K[i-1][2],K[i][3]-K[i-1][3]));
- // By day it turns and steps a little to one side, then the other, and back: [start in a DC s cycle, step to its own
- // side (+x) from its basking spot, turn], each step DS s long. x, z: the step in g's frame; y: how much higher the
- // rock is there; n: the strides it takes to get there.
- const DC=23,DS=.9,sx=Math.cos(K[0][4]),sz=-Math.sin(K[0][4]),DM=[[2,.011,.32],[10,-.009,-.28],[17,0,0]].map(([s,sd,r],i,A)=>{
+  [.78,-.008,fy,lip+.014,-Math.PI/2,0],[1,-.014,fy,lip-.027,-Math.PI/2,0]];
+ // By day it turns and steps a little to one side, then the other, and back: [start in the cycle, step to its own
+ // side (+x) from its basking spot, turn]. A stride is 11 mm.
+ const sx=Math.cos(K[0][4]),sz=-Math.sin(K[0][4]),DM=[[2,.011,.32],[10,-.009,-.28],[17,0,0]].map(([s,sd,r],i,A)=>{
   const[,pd,pr]=A[(i+A.length-1)%A.length],x=sd*sx,z=sd*sz;
   return{s,x,z,r,y:ty(day.x+x,day.z+z)-K[0][2],n:1+Math.round(Math.abs(sd-pd)*1000/11+Math.abs(r-pr)*3)};});
- const ds={},step=t=>{const v=((t%DC)+DC)%DC;let k=DM.length-1,f=1;for(let i=0;i<DM.length;i++)if(v>=DM[i].s){k=i;f=ease(cyWildRamp(v,DM[i].s,DM[i].s+DS));}
-  const a=DM[(k+DM.length-1)%DM.length],b=DM[k];
-  for(const q of'xyzr')ds[q]=lerp(a[q],b[q],f);ds.go=f*b.n*Math.PI*2;ds.m=cyWildArc(f);return ds;};
- g.updateMatrixWorld(true);
- const at=t=>{const u=sm((LIT.sleep-.03)/.25),w=1-u;let i=0;while(i<K.length-2&&u>K[i+1][0])i++;
-  const a=K[i],b=K[i+1],f=ease(clamp((u-a[0])/(b[0]-a[0]),0,1)),d=step(t),
-   go=(D[i]+(D[i+1]-D[i])*f)*1000/11*Math.PI*2+d.go,m=Math.max(sm(Math.min(u,1-u)*12),w*d.m);
-  lz.position.set(lerp(a[1],b[1],f)+w*d.x,lerp(a[2],b[2],f)+w*d.y,lerp(a[3],b[3],f)+w*d.z);lz.rotation.set(lerp(a[5],b[5],f),lerp(a[4],b[4],f)+w*d.r,0);
-  // by day: head turns, push-ups, and now and then it opens its mouth for a few seconds, its head raised a little
-  const c=((t%13)+13)%13,c2=((t%17)+17)%17,c3=((t%21)+21)%21,pu=w*(cyWildArc(cyWildRamp(c2,11,11.45))+cyWildArc(cyWildRamp(c2,11.6,12.05)));
-  const gape=w*ease(cyWildRamp(c3,6,6.35))*(1-ease(cyWildRamp(c3,9.2,9.6)));
-  const hy=w*(.5*ease(cyWildRamp(c,1.5,1.9))-.85*ease(cyWildRamp(c,4.6,5.1))+.35*ease(cyWildRamp(c,8,8.4)))+.25*u,hp=w*(-.08*cyWildArc(cyWildRamp(c,4.6,7)))-.12*gape+.14*u;
-  M[0].copy(cyMacroTR(0,0,-15,-.16*pu)).multiply(tm.makeTranslation(0,0,15)).multiply(tm.makeScale(1,1+.03*Math.sin(t*(w?2.4:1.2)),1));
-  M[1].copy(M[0]).multiply(cyMacroTR(0,5.4,9.5,hp,hy,.06*w*Math.sin(t*.7)));
-  M[7].copy(M[1]).multiply(cyMacroTR(0,JY,JZ,.28*gape)).multiply(tm.makeTranslation(0,-JY,-JZ));
-  for(let k=0;k<4;k++){const sx=k%2?-1:1,fr=k<2,ph=go+(k===0||k===3?0:Math.PI),sw=.45*m*Math.sin(ph)-u*(fr?.35:.55),lf=.4*m*Math.max(0,Math.cos(ph))-(fr?.55*pu:0)-.08*u;
-   M[2+k].copy(M[0]).multiply(cyMacroTR(sx*(fr?12:10.5),3,fr?4.5:-15,0,-sx*sw,sx*lf));}
-  M[6].copy(M[0]).multiply(cyMacroTR(0,2.6,-25,0,.12*m*Math.sin(go)+.25*u,0));
-  body();eyes();lz.updateMatrix();
-  C.SUBJ.lizard.p.set(0,4.4,2.2).applyMatrix4(M[1]).applyMatrix4(lz.matrix).applyMatrix4(g.matrixWorld);};
- at(0);return{at};}
+ return{K,DM,DC:23,DS:.9};}
 
 /* the succulent */
 // A leaf along +z from the origin, L long, W wide, th thick, its tip lifted by lift; pk: how pink the tip and edges
@@ -4303,87 +4212,18 @@ new T.Matrix4().compose(V(hx+x,ty(hx+x,hz+z)+.0005,hz+z),new T.Quaternion().setF
  g.updateMatrixWorld(true);C.SUBJ.succulent.p.copy(g.localToWorld(c0.clone().add(V(0,.011,0))));
  return null;}
 
-/* the scorpion */
-// The scorpion in mm, facing +z, belly 2 mm over y=0. Parts are built in their bone's frame: 0 body; 1-5 tail
-// segments and 6 sting, each from its joint back along -z; 7-9 claw arm on +x (upper arm, forearm, claw) and 10-12
-// on -x, along +z; 13-16 legs on +x, front to back, and 17-20 on -x, along +x.
-const cySCORP={E:3.4,TL:[3.4,3.8,4.2,4.7,5.6],LEG:[[2.4,6.4,.85,-.75],[2.7,4.6,.95,-.25],[2.9,2.8,1.05,.3],[3,.8,1.18,.75]]};
-function cyScorpionModel(){
- const parts=[],E=cySCORP.E,shade=(hex,seed,f)=>(c,x,y,z,i)=>{f(c.setHex(hex),x,y,z);c.multiplyScalar(1+.12*(hash3(i,seed,9)-.5));};
- // seven back plates, each under the one in front, then the head shield
- const W=[[-20.6,2.4],[-18.5,3.9],[-15,4.7],[-9,5],[-3,4.7],[0,4.4],[3,4.5],[6.5,4],[9,3],[9.8,2.4]],HT=[[-20.6,1.2],[-18,2.2],[-12,2.9],[-3,2.8],[0,2.6],[5,2.4],[9,1.8],[9.8,1.2]],
-  HB=[[-20.6,.8],[-15,1.4],[0,1.3],[9.8,1]],SG=[-20.6,-17.3,-14.3,-11.3,-8.3,-5.4,-2.6,0],row=(z,k=1,kh=1)=>[z,k*cyMacroLin(W,z),kh*cyMacroLin(HT,z),cyMacroLin(HB,z),E];
- const rows=[[-20.65,0,0,0,E]];
- for(let j=0;j<7;j++){const zb=SG[j],zf=SG[j+1];rows.push(row(zb+.05),row((zb+zf)/2),row(zf-.12,.92,.72));}
- for(const z of[.08,2.5,5,7.5,9.2,9.8])rows.push(row(z,1.02,1.04));rows.push([9.9,0,0,0,E]);
- const dk=new T.Color(0xa0742e),lp=new T.Color(0xe6bc62);
- parts.push([cyMacroPaint(cyMacroShell(rows,10,.45),shade(0xcc9c44,3,(c,x,y,z)=>{
-  if(y<E-.1)return c.setHex(0xe8cc84);
-  if(z>0){if(Math.hypot(x,z-6.2)<1.4)c.setHex(0x5a3c20);else if(Math.abs(x)>1.8&&z>8.4)c.setHex(0x6a4a2a);else c.setHex(0xd0a24c);return;}
-  let j=0;while(j<6&&z>SG[j+1])j++;const f=(z-SG[j])/(SG[j+1]-SG[j]),u=Math.abs(x)/Math.max(.1,cyMacroLin(W,z));
-  if(f<.15)c.copy(lp);else if(f>.62)c.lerp(dk,.8);if(u>.3&&u<.55)c.multiplyScalar(.82);})),0]);
- // eyes, and the mouth's pincers
- for(const s of[-1,1])parts.push([cyMacroTint(new T.IcosahedronGeometry(.45,0).translate(s*.55,E+cyMacroLin(HT,6.2)+.12,6.2),0x15100a,4,.1),0]);
- for(const s of[-1,1])parts.push([cyMacroPaint(new T.BoxGeometry(1.1,.9,1.6).translate(s*.7,E-.3,10.3),shade(0xd8b064,5,(c,x,y,z)=>{if(z>10.8)c.setHex(0x3a2414);})),0]);
- // each segment's narrow front sits in the one before, so bent joints show no gaps
- const TW=[1.95,1.9,1.85,1.85,1.8],TH=[1.5,1.5,1.5,1.55,1.6];
- cySCORP.TL.forEach((l,k)=>{const w=TW[k],h=TH[k];
-  parts.push([cyMacroPaint(cyMacroShell([[-l-.15,0,0,0,0],[-l,w*.95,h*.95,h*.95,0],[-l*.5,w,h,h,0],[-.6,w*.95,h*.95,h*.95,0],[0,w*.72,h*.72,h*.72,0],[.25,0,0,0,0]],8,.3),
-   shade(k<4?0xdaaa52:0xcc923e,10+k,(c,x,y)=>{if(y>.4&&Math.abs(Math.abs(x)-w*.5)<.35)c.multiplyScalar(.7);if(y<-h*.6)c.multiplyScalar(1.08);})),1+k]);});
- // the sting, hooked the way the tail curls
- parts.push([cyMacroPaint(cyMacroShell([[-4.6,0,0,0,-.2],[-4.2,1,.8,1.2,-.4],[-3,1.75,1.2,1.9,-.3],[-1.4,1.8,1.3,1.9,0],[-.2,1.3,1.1,1.2,0],[.2,0,0,0,0]],8,.5),
-  shade(0xc08a42,16,(c,x,y,z)=>{if(z<-3.6)c.lerp(new T.Color(0x6a4420),.6);})),6]);
- parts.push([cyMacroGrad(cyMacroSeg(V(0,-.3,-4.3),V(0,.5,-6.1),.55,.3,5),0x8a5a2a,0x5a3618,-.3,.5),6],[cyMacroGrad(cyMacroSeg(V(0,.5,-6.1),V(0,1.9,-6.8),.3,.05,5),0x4a2c14,0x1a0e06,.5,1.9),6]);
- const arm=[],tip=new T.Color(0x4a2c14);
- arm.push([cyMacroTint(cyMacroShell([[-.2,0,0,0,0],[0,.95,.85,.85,0],[6.3,.9,.8,.8,0],[6.6,0,0,0,0]],6,.4),0xdaae58,20),7]);
- arm.push([cyMacroTint(cyMacroShell([[-.3,0,0,0,0],[0,1.05,.95,.95,0],[3,1.35,1.15,1.1,0],[5.8,1,.9,.9,0],[6.1,0,0,0,0]],6,.4),0xd4a852,21),8]);
- arm.push([cyMacroPaint(cyMacroShell([[-.3,0,0,0,0],[0,1.1,1,1,0],[1,2.2,1.7,1.6,0],[2.6,2.9,2.2,2,.1,.2],[4.4,3,2.2,2,.1,.2],[6,2.5,1.8,1.6,0,.1],[7,1.8,1.3,1.2,0],[7.3,0,0,0,0]],8,.5),
-  shade(0xd4a650,22,(c,x,y)=>{if(y>1.2&&Math.abs(x-.2)<.5)c.multiplyScalar(.78);})),9]);
- for(const[pts,r]of[[[[-.8,0,6.8],[-.4,.05,9.4],[-.5,0,11.6]],.95],[[[1,.1,6.8],[.8,.15,9.4],[.1,.05,11.8]],.9]])
-  for(let i=0;i<2;i++)arm.push([cyMacroPaint(cyMacroSeg(V(...pts[i]),V(...pts[i+1]),r*(1-.4*i),r*(.6-.45*i),5),shade(0xd4a650,23+i,(c,x,y,z)=>c.lerp(tip,sm((z-8.5)/3.5)))),9]);
- for(const[g,bn]of arm){parts.push([g,bn]);parts.push([cyMacroMirror(g),bn+3]);}
- // legs, along +x with the knee up
- cySCORP.LEG.forEach(([,,k],j)=>{const P=[[0,0,0],[1.6,.2,0],[4.4,2.4,0],[6.6,2.6,0],[8.8,.2,0],[10.4,-2.25/k,0]].map(([x,y,z])=>V(x*k,y*k,z)),R=[.7,.65,.6,.5,.42,.3],lg=[];
-  for(let i=0;i<5;i++)lg.push([cyMacroTint(cyMacroSeg(P[i],P[i+1],R[i],R[i+1]*.95,5),i%2?0xe6c066:0xdcb45c,30+i+5*j,.1),new T.Matrix4()]);
-  for(let i=1;i<5;i++)lg.push([cyMacroTint(new T.IcosahedronGeometry(R[i]*1.05,0).translate(P[i].x,P[i].y,P[i].z),0xb4843c,40+i+5*j,.1),new T.Matrix4()]);
-  const g=joinGeo(lg);parts.push([g,13+j]);parts.push([cyMacroMirror(g),17+j]);});
- return parts;}
-// The scorpion (6.5 cm) walks part of a loop, then waits; at night it waits less and the loop is bigger (LIT.sleep).
-// Its place is a function of t alone, at an even speed, so long exposures show it right.
-function cyScorpion(g,C){
- const E=cySCORP.E,cz=-.006,inLoop=(x,z)=>Math.hypot(x/.12,(z-cz)/.05);
+/* the scorpion's rock */
+// The scorpion's rock, built into g: smooth inside the loop the scorpion walks (an ellipse round (0, cz), up to 18 cm
+// wide and 6 cm deep), rougher outside it, with small stones round it. Returns {cz, ty(x, z): the rock's height there,
+// in g's frame}.
+function cyScorpionRock(g,C){
+ const cz=-.006,inLoop=(x,z)=>Math.hypot(x/.12,(z-cz)/.05);
  const rock=cyMacroRock(C,.46,.36,67,[[-.03,1.16],[.06,1.05],[.32,.95],[.5,.93],[.52,1.02],[.73,1],[.745,.88],[.825,.86],[.84,1.05],[.872,1.04],[.884,.97]],
   {cx:0,cz,talus:2,rough:(x,z)=>.0004+.003*sm((inLoop(x,z)-1)/.4)});
  const probe=new T.Mesh(rock,C.rockM),ty=(x,z)=>cyMacroY(probe,x,z),R=cyMacroRnd(71),st=[];
  for(let i=0;i<40&&st.length<14;i++){const x=(R()-.5)*.4,z=cz+(R()-.5)*.3;if(inLoop(x,z)>1.35&&Math.abs(x)<.2)st.push([x,z,R()<.7?.0015+.002*R():.004+.004*R()]);}
  wadd(g,joinGeo([[rock,new T.Matrix4()],[cyMacroStones(st,ty,10),new T.Matrix4()]]),C.rockM);
- const M=[...Array(21)].map(()=>new T.Matrix4()),sc=new T.Group();sc.scale.setScalar(.0011);g.add(sc);
- const body=cyMacroSkin(sc,cyScorpionModel(),wm(0xffffff,{vertexColors:true,roughness:.45}),M);
- // the loop: an ellipse a wide (x), b deep (z). tab: its length at even angle steps, so angle(f) finds the angle at
- // share f of the way round
- const tab=new Float32Array(97);let key=-1,len=0;
- const loop=(a,b)=>{tab[0]=0;for(let i=1;i<97;i++){const p=(i-.5)/96*Math.PI*2;tab[i]=tab[i-1]+Math.hypot(a*Math.cos(p),b*Math.sin(p))*Math.PI*2/96;}len=tab[96];};
- const angle=f=>{const d=(f-Math.floor(f))*len;let i=1;while(i<96&&tab[i]<d)i++;return(i-1+(d-tab[i-1])/(tab[i]-tab[i-1]))/96*Math.PI*2;};
- const TL=cySCORP.TL,CURL=[.9,.55,.55,.55,.6,.7],P=[],gn=V(),hd=new T.Matrix4();g.updateMatrixWorld(true);
- const at=t=>{const s=LIT.sleep,a=lerp(.025,.09,s),b=lerp(.015,.03,s),ws=lerp(6,2,s),N=lerp(3,2,s);
-  if(s!==key){key=s;loop(a,b);}
-  // a cycle of 9 s: it waits, then walks a share of the loop (a third by day, half by night)
-  const k=Math.floor(t/9),u=ease(cyWildRamp(t-9*k,ws,9)),f=(k+u)/N,p=angle(f),mv=Math.sqrt(cyWildArc(u));
-  const x=a*Math.sin(p),z=cz-b*Math.cos(p),go=f*len*1000/8*Math.PI*2;
-  sc.position.set(x,ty(x,z),z);sc.rotation.y=Math.atan2(a*Math.cos(p),b*Math.sin(p));
-  M[0].copy(cyMacroTR(0,.08*mv*Math.abs(Math.sin(go)),0));
-  // tail: sways while it waits, swings as it walks
-  for(let i=0;i<6;i++)M[1+i].copy(i?M[i]:M[0]).multiply(cyMacroTR(0,i?0:E,i?-TL[i-1]:-19.6,CURL[i]+.05*Math.sin(t*.8+i*.6)*(1-mv),i?0:.08*mv*Math.sin(go),0));
-  for(const sx of[1,-1]){const o=sx>0?7:10,sw=.06*Math.sin(t*.6+sx)+.05*mv*Math.sin(go);
-   M[o].copy(M[0]).multiply(cyMacroTR(sx*3,E-.4,8.8,-.25,sx*(1.15+sw),0));
-   M[o+1].copy(M[o]).multiply(cyMacroTR(0,0,6.5,.2,sx*-1.6,0));M[o+2].copy(M[o+1]).multiply(cyMacroTR(0,0,6,.05,sx*(.3-sw),0));}
-  // legs step in two sets of four: each side's first and third with the other's second and fourth
-  cySCORP.LEG.forEach(([lx,lz,,rest],j)=>{
-   for(const sx of[1,-1]){const ph=go+((j%2===0)===(sx>0)?0:Math.PI),sw=.22*mv*Math.sin(ph),lf=.3*mv*Math.max(0,Math.cos(ph));
-    M[sx>0?13+j:17+j].copy(M[0]).multiply(cyMacroTR(sx*lx,E-1.1,lz,0,sx*(rest-sw),sx*lf));}});
-  body();sc.updateMatrix();hd.multiplyMatrices(g.matrixWorld,sc.matrix);
-  C.SUBJ.scorpion.p.copy(gn.set(0,E+1.6,7.5).applyMatrix4(M[0]).applyMatrix4(hd));};
- at(0);return{at};}
+ return{cz,ty};}
 
 
 /* ---------- time of day ---------- */
@@ -4462,6 +4302,968 @@ const envScene=new T.Scene(),pmrem=new T.PMREMGenerator(renderer);let envRT=null
 envScene.add(new T.Mesh(new T.SphereGeometry(10,32,16),new T.ShaderMaterial({defines:{ENV:1},side:T.BackSide,depthWrite:false,uniforms:SKYU,vertexShader:skyVS,fragmentShader:skyFS})));
 // Rebuilding the reflection costs a few draw calls, so it happens at most about five times a second.
 function updateEnv(now){if(!envDirty||now-envAt<180)return;envDirty=false;envAt=now;const rt=pmrem.fromScene(envScene,.02);scene.environment=rt.texture;if(envRT)envRT.dispose();envRT=rt;}
+
+/* ---------- model: the coyote (Canyon road) ---------- */
+// The coyote on its ridge, under the rules of MODELS.md. One body from the rump to the nose, legs and a tail as tubes
+// with joints, the standard eye. It faces +x with its feet at the origin, in metres. Bones: 0 trunk, 1 neck, 2 head,
+// 3 lower jaw, 4-5 tail, 6-7 and 8-9 front legs (forearm, pastern with paw), 10-12 and 13-15 hind legs (thigh, shin,
+// foot), 16-17 ears, 18 eyes (they follow the head; a bone of their own lets the proportion tool find them).
+// Behaviour: by day a round of 28 s (look, sniff, walk 0.5 m, turn, walk back, turn), and every second round it sits
+// for about 6 s. At dusk it sits, and when it is dark it lies down; once in 20 s it rises on its front legs and howls.
+// At dawn the same in reverse. Each change that the light drives happens between two steps of the time slider (5 min),
+// so no slider step shows a pose half-way. Sitting at dusk or lying, it holds its head still for seconds at a time and
+// turns it now and then, so a long exposure at night shows its face.
+{
+ // The changes by the light (LIT.sleep): sitting from 18:21 to 18:24 (and back from 05:36 to 05:39), lying from 18:41
+ // to 18:44 (and up from 05:16 to 05:19). sleep is sm((-el-2)/5) of the sun's elevation (4b-light.js); these are its
+ // values at those times.
+ const SIT=[.06,.1314],LIE=[.742,.838];
+ // the skeleton in the stand pose: joints in the frame of their parent bone. The head's frame has x along the line of
+ // the mouth, as the head's depths are measured on the references; HP turns it so the muzzle points as the neck
+ // carries it.
+ const NECK=[.24,.02],HEAD=.13,HP=.15,TAIL=[-.315,0],ELBOW=[.22,-.14],HIP=[-.228,-.04],HZ=.026,L1=.215,L2=.075,T1=.165,T2=.165,FOOT=.1,
+  // the paws (x along the body, z to its right), front then hind: walking (a little uneven, as a coyote stands, the
+  // front feet closer together than the elbows), sitting, lying, and lying with the chest up
+  PW=[[.26,.035],[.235,-.035],[-.205,.042],[-.23,-.042]],PN=[[.31,.04],[.31,-.04],[.1,.085],[.1,-.085]],
+  PL=[[.48,.06],[.48,-.06],[-.02,.13],[-.02,-.13]],PU=[[.2,.045],[.2,-.045],[-.02,.13],[-.02,-.13]],
+  // the walk: each paw's place in the cycle (right fore, left fore, right hind, left hind). A fore paw lifts as the
+  // hind paw of its side comes down behind it.
+  OFF=[.36,.86,0,.5],STR=.5,FWD=V(1,0,.05),A=V(),F=V(),H=V(),P=V();
+ // Poses the coyote for world time t and the light (sleep) into o; rest: the plain stand pose that the mesh is built in.
+ const anim=(t,sleep,o,op,rest)=>{
+  const M=o.M,ramp=kitRamp,arc=kitArc,u2=((t%56)+56)%56,u=u2%28,v=((t%20)+20)%20;
+  let ds=sm((sleep-SIT[0])/(SIT[1]-SIT[0])),z=sm((sleep-LIE[0])/(LIE[1]-LIE[0]));
+  const calm=Math.max(ds,z); // sitting at dusk, or lying: no round
+  const w1=ease(ramp(u,8.5,11)),w2=ease(ramp(u,15.6,18.1)),t1=ease(ramp(u,14,15.6)),t2=ease(ramp(u,18.1,19.7)),gp=w1+w2+t1+t2,
+   ps=-Math.PI*(t1-t2);
+  let amp=Math.max(Math.min(1,3*arc(ramp(u,8.5,11))),Math.min(1,3*arc(ramp(u,15.6,18.1))),.5*arc(ramp(u,14,15.6)),.5*arc(ramp(u,18.1,19.7)))*(1-calm),
+   // sitting by day: every second round, about 6 s, back where it started
+   sd=Math.max((sm(ramp(u2,48.4,49.4))-sm(ramp(u2,54.6,55.6)))*(1-calm),ds),
+   up=sm(ramp(v,5,6))-sm(ramp(v,10.6,11.6)),how=sm(ramp(v,5.8,6.4))-sm(ramp(v,9.8,10.4)),
+   hd=ps+wrapA(-.35-ps)*calm,
+   // L: how much it looks at home (th, in its frame); S: sniffing, nose to the ground
+   L=sm(ramp(u,1,1.8))*(1-sm(ramp(u,4.2,5)))+sm(ramp(u,11.4,12.2))*(1-sm(ramp(u,13,13.6)))+sm(ramp(u,22,22.8))*(1-sm(ramp(u,25,25.6))),
+   S=(arc(ramp(u,6,8.5))+arc(ramp(u,25.6,27.8)))*(1-calm),th=Math.atan2(-Math.cos(hd),-Math.sin(hd)),
+   // calm, it looks one way from 12.6 s to 20.6 s of each 20 s and the other way from 1.6 s to 12 s (the howl lifts
+   // its head in between), so its head is still for most of a long exposure
+   look=v<6?lerp(.35,-.25,sm(ramp(v,.6,1.6))):lerp(-.25,.35,sm(ramp(v,12,12.6))),
+   yaw=lerp(clamp(L*th+(1-L)*(.3*Math.sin(t*.5)+.12*Math.sin(t*1.3)),-1.2,1.2)*(1-.5*sd),(1-how*z)*look,calm),
+   sway=lerp(.16*Math.sin(t*1.1)+.12*amp*Math.sin(2*Math.PI*gp),.05*Math.sin(t*.4),Math.max(z,sd)),
+   bob=.008*amp*(1-Math.cos(4*Math.PI*gp)),wob=1,flick=1;
+  if(rest){amp=sd=ds=z=up=how=S=yaw=sway=bob=hd=0;wob=flick=0;}
+  o.root.x=op.x0+lerp(.5*(w1-w2),.15,rest?0:calm);o.root.y=op.y0;o.root.z=op.z0;o.root.ry=hd;
+  // the trunk: sitting it rests on its haunches; lying, its belly is on the ground; with the chest up its forelegs
+  // stand straight under its shoulders
+  kitBone(M[0],null,lerp(.03*sd,lerp(0,-.04,up),z),lerp(lerp(.44-bob-.03*S,.27,sd),lerp(.132,.3,up),z),0,
+   .02*amp*Math.sin(2*Math.PI*gp),0,lerp(lerp(.015*wob*Math.sin(t*.7)-.18*S,.85,sd),lerp(.03,.6,up),z),'YZX');
+  // sitting, it holds its neck upright and its head high, and turns it less than standing
+  kitBone(M[1],M[0],NECK[0],NECK[1],0,0,yaw*.6,lerp(lerp(.88-.2*amp,.34,sd)-1.45*S,lerp(.85,.35,up)+.25*how,z),'YZX');
+  kitBone(M[2],M[1],HEAD,0,0,.1*wob*Math.sin(t*.37)*(1-z),yaw*.4,
+   HP+lerp(lerp(-1.12+.12*amp,-1.42,sd)+.67*S+.04*S*Math.sin(t*23),lerp(lerp(-1.08,-1.1,up),.1,how),z),'YZX');
+  kitBone(M[3],M[2],.045,-.055,0,0,0,-z*how*(.25+.04*Math.sin(t*7)),'YZX');
+  M[18].copy(M[2]);
+  // the ears: upright, rolled out a little so the openings face forward and out; a small flick now and then; laid
+  // flat to howl
+  for(const s of[1,-1]){const c=(((t+s*1.7)%5.3)+5.3)%5.3;
+   kitBone(M[s>0?16:17],M[2],.038,.034,s*.04,s*.32,-s*.12,.2+.18*flick*arc(ramp(c,0,.25))+.35*z*how,'YZX');}
+  // the tail hangs low; sitting or lying it lies on the ground behind
+  kitBone(M[4],M[0],TAIL[0],TAIL[1],0,0,sway,lerp(lerp(1.08-.12*amp,-.92,sd),lerp(.43,-.16,up),z),'YZX');
+  kitBone(M[5],M[4],-.18,0,0,0,sway*.6,lerp(lerp(.35,0,sd),lerp(-.5,-.46,up),z),'YZX');
+  // in the walk a paw stands still 62% of a cycle
+  for(let i=0;i<4;i++){const s=((gp+OFF[i])%1+1)%1,on=s<.62,rel=on?.31-s:-.31+.62*(s-.62)/.38,lift=on?0:Math.sin(Math.PI*(s-.62)/.38);
+   F.set(lerp(lerp(PW[i][0]+amp*STR*rel,PN[i][0],sd),lerp(PL[i][0],PU[i][0],up),z),.016+.06*amp*lift,lerp(lerp(PW[i][1],PN[i][1],sd),lerp(PL[i][1],PU[i][1],up),z));
+   // lying, the elbows rest on the ground beside the chest. Sniffing, the shoulder turns so the elbow rises and moves
+   // back in the chest by as much as the chest goes down: the foreleg stays as long and as straight as when standing,
+   // a little ahead of the elbow, and the nose goes down in front of the paws.
+   if(i<2){A.set(ELBOW[0]-.03*S,ELBOW[1]+.05*z*(1-up)+.07*S,.03*(i?-1:1)).applyMatrix4(M[0]);kitReach(M[6+2*i],M[7+2*i],A,F,L1,L2,FWD);continue;}
+   // the hips sit inside the body; sitting, the knee points forward and up, so the folded leg makes a round haunch
+   // with the hock and the long foot on the ground; lying, the hind legs fold out to the side and lie flat
+   const k=i-2,zs=k?-1:1,a3=lerp(lerp(.22+.5*lift*amp,1.35,sd),1.5,z);A.set(HIP[0],HIP[1],HZ*zs).applyMatrix4(M[0]);H.set(F.x-FOOT*Math.sin(a3),F.y+FOOT*Math.cos(a3),F.z);
+   P.set(1-.7*z,-.3*z+.9*sd*(1-z),.05+z*zs);kitLink(M[12+3*k],kitReach(M[10+3*k],M[11+3*k],A,H,T1,T2,P),F,P);}
+ };
+
+ // the coat's colours (the references: refs/coyote/)
+ const C={saddle:[0x4f4336,0x5a4c3c,0x4a4035,0x665543],edge:[0x7a664e,0x8a7458,0x6f6250,0x947c5c],side:[0xb38e5e,0xab8960,0x9e8a70,0x917e64],pale:0xd8bf94,throat:0xa8906c,
+  belly:0xf1e6d0,cream:0xe9dabe,white:0xf5f1e8,rufous:0xb47e4a,tawny:0xbb9262,crown:[0x85725a,0x8e7a60],leg:[0xc58c50,0xbd884e],
+  legIn:0xdac8a6,legFront:0xcfa472,paw:0xae8656,ear:0xb27a48,earIn:0xeed6b0,earTip:0x9c6a40,tail:[0x6e5e4b,0x665744],
+  tailBelow:0xdccbae,black:0x221d1a,nose:0x1c1917,iris:0xf7b52c,brow:0xe0d3ba};
+ const pick=(a,m,k)=>Array.isArray(a)?a[Math.floor(hash3(m.x*53,m.y*59,m.z*61+k)*a.length)]:a,
+  wan=(m,k)=>hash3(m.x*41,m.y*43,m.z*47+k)-.5; // -.5 to .5, one value for each face
+ // a half ring for kitBody: from the top middle to the bottom middle, ht above the spine, hb below, w half wide; the
+ // lower half is kb as wide (a keel below a chest). ph moves the corners between the two middles round by that part
+ // of a step: the trunk turns every second ring so, and its faces zigzag instead of lining up in rows from the rump
+ // to the shoulder, which the light would show as stripes.
+ const half=(ht,hb,w,kb=1,n=6,ph=0)=>Array.from({length:n},(_,j)=>{const a=Math.PI/2-Math.PI*(j==0||j==n-1?j:j+ph)/(n-1),c=Math.cos(a);return[w*(a<0?kb:1)*Math.pow(Math.abs(c),.8)*(j==0||j==n-1?0:1),(a>=0?ht:hb)*Math.sin(a)];});
+
+ const make=lv=>{
+  const o={M:Array.from({length:19},()=>new T.Matrix4()),root:{x:0,y:0,z:0,ry:0}};
+  anim(0,0,o,{x0:0,y0:0,z0:0},true);
+  const R=o.M.map(m=>m.clone()),toHead=R[2].clone().invert(),hv=V(),hn=V(),N3=new T.Matrix3().getNormalMatrix(toHead),
+   at=(b,x,y,z=0)=>V(x,y,z).applyMatrix4(R[b]);
+  // the body: the trunk (bone 0), the neck (1) and the head (2), as stations along the spine. A narrow trunk, widest
+  // at the ribs behind the shoulders and narrower at the waist, its chest a keel below, the belly only a little less
+  // deep than the chest (the fur hangs below it); the croup rounds down into the
+  // tail. The neck rises steeply from the withers, so the back of the skull is about above the front of the chest.
+  const st=[[-.335,.43,.028,.03,.028],[-.31,.438,.045,.085,.062],[-.255,.447,.068,.105,.068],[-.18,.457,.075,.115,.064],[-.1,.46,.08,.12,.066],
+   [0,.445,.095,.12,.076,.85],[.09,.43,.115,.14,.086,.82],[.18,.43,.124,.14,.084,.8],[.26,.445,.115,.12,.074,.82]].map(([x,y,ht,hb,w,kb],i)=>({p:V(x,y,0),ring:half(ht,hb,w,kb,6,i%2?.3:-.2),bone:0}));
+  // the neck: its first ring is about as tall as the trunk's last, so the back runs into the neck without a dip, and
+  // far enough in front of it that it does not fold over the withers when the head goes down. The neck meets the head
+  // at a sharp angle, so one ring at the joint follows both bones half and half, and the head's first ring stays far
+  // enough from it that no two rings cross
+  st.push({p:at(1,.065,0),ring:half(.1,.1,.068),bone:[1,0,.5]},{p:at(1,HEAD,0),ring:half(.05,.054,.058),bone:[2,1,.5]});
+  // the head, in its own frame (x along the mouth's line), traced from the side and front references: [x, top,
+  // bottom, half width]. The skull is deep behind the eyes, the forehead rises from a clear stop to a round crown, the
+  // cheeks are wide and the jaw deep below the ears, narrowing to the chin; the muzzle is about two thirds as deep as
+  // it is long and ends in a blunt nose.
+  const HS=[[.043,.053,-.072,.077],[.062,.051,-.072,.068],
+   [.076,.048,-.071,.052],[.09,.046,-.072,.03],[.1,.036,-.07,.027],[.11,.025,-.067,.026],[.12,.009,-.066,.025],[.138,-.007,-.065,.024],
+   [.156,-.019,-.063,.022],[.17,-.026,-.058,.018],[.18,-.03,-.052,.015],[.187,-.032,-.045,.011]];
+  for(const[x,top,bot,w]of HS)st.push({p:at(2,x,(top+bot)/2),ring:half((top-bot)/2,(top-bot)/2,w,x<.095?.78:1),bone:2,up:V(0,1,0).applyMatrix3(new T.Matrix3().setFromMatrix4(R[2]))});
+  const NH=st.length-HS.length; // the first station of the head; the neck's two stations come before it
+  const lip=x=>x<.17?-.055:-.055+.4*(x-.17); // the mouth's line, in the head's frame
+  const bodyCol=(m,n,k)=>{
+   if(k>=NH){ // the head, and the nose's cap (the last k)
+    hv.copy(m).applyMatrix4(toHead);hn.copy(n).applyMatrix3(N3).normalize();const x=hv.x,y=hv.y;
+    if(x>.176&&y>lip(x))return C.nose;                         // a solid nose pad at the front
+    if(x>.07&&y<lip(x))return C.cream;                        // the lower jaw and the chin
+    if(x>.07&&y<lip(x)+.016)return C.white;                   // the upper lip, one band along the mouth
+    if(hn.y<-.45)return C.throat;                             // the throat: a mid buff, as its narrow faces glare in the sun
+    if(x>.085&&x<.105&&y>.005&&y<.02&&Math.abs(hn.z)>.35)return C.brow; // pale above the eye
+    if(x>.088&&x<.112&&y<-.006&&y>-.024&&Math.abs(hn.z)>.35)return C.cream; // and below it, toward the front
+    if(x>.1)return hn.y>.5?C.rufous:C.tawny;                  // the muzzle
+    if(x<.03&&hn.y>.1-.1*wan(m,10))return pick(C.edge,m,5);  // the back of the skull, behind the ears: the band of the nape
+    if(hn.y>.55)return x>.075?C.rufous:x>.04+.02*wan(m,8)?pick(C.crown,m,5):pick(C.edge,m,5); // the crown: the back's dark band between the ears, rufous toward the stop
+    if(y<-.01+.008*wan(m,9))return C.pale;                    // pale buff cheeks; the white is along the lips
+    return x>.075?C.tawny:pick([C.tawny,C.side[0],C.side[1],C.side[2]],m,6);} // tawny round the eyes, grizzled tawny on the temples
+   if(k>=NH-2){ // the neck: the back's dark band runs up the nape (every face that looks up or back), the sides are
+    // tawny-buff like the head's (next to the head no darker edge, which would read as a crease behind the cheek), the
+    // throat in front is a mid buff, as its narrow faces catch the sun and a paler colour glares there
+    const f=n.dot(hn.set(.87,-.5,0)),b=Math.max(-f,n.y)+.25*wan(m,7);
+    return f>.5&&Math.abs(n.z)<.75?C.throat:b>.65?pick(C.saddle,m,3):b>.35&&k<NH-1?pick(C.edge,m,3):m.y<.5&&f>.2?C.pale:pick([C.tawny,...C.side],m,4);}
+   // a dark, grizzled band along the back, blending into the sides. Its border wanders from face to face and swells
+   // and narrows along the body, so at mid no row of faces makes a stripe from the rump to the shoulder.
+   const sw=.12*Math.sin(m.x*21+1.3)+.08*Math.sin(m.x*47);
+   if(n.y>.85||n.y>.6+.2*wan(m,1)+sw)return pick(C.saddle,m,1);
+   if(n.y>.5||n.y>.3+.2*wan(m,2)+sw)return pick(C.edge,m,1);
+   if(n.y<-.7+.16*wan(m,3))return C.belly;                   // a pale belly, seen from below; from the side only its edge
+   if(m.x>.18&&n.x>.25&&m.y<.5)return C.cream;               // the pale bib in front of the chest
+   if(n.y<-.25+.12*wan(m,4))return C.pale;                    // the lower flank, light buff: it is in shade
+   return m.x>.12+.08*wan(m,5)&&m.y<.36?C.tawny:pick(C.side,m,2);};
+  // at mid each low face's colour covers four faces whose shading changes smoothly, so rows of them read as stripes
+  // along the body; more variation from face to face breaks them up
+  const [bskin,body]=kitBody(st,lv,(m,n,k)=>bodyCol(m,n,k),lv==='mid'?.14:.05,11),bp=body.attributes.position.array;
+  // the lower jaw: the muzzle's points below the mouth's line follow bone 3
+  const skin=i=>{hv.fromArray(bp,3*i).applyMatrix4(toHead);return hv.x>.07&&hv.y<lip(hv.x)-.003?[3,3,1]:bskin(i);};
+  const parts=[[skin,body]];
+  // the legs, through the joints of the stand pose: thick at the elbow and the stifle, thin below
+  // above the elbow and the stifle a leg is inside the body's coat, so it takes the body's colours there and no patch
+  // marks where it leaves the body: the band and the tawny and grizzled sides, never the pale of the chest and the
+  // belly, which would make a pale cap on the leg; below, rufous
+  const legCol=front=>(m,n)=>{if(m.y<.035)return C.paw;if(m.y>(front?.31:.29)+.03*wan(m,9)){const c=bodyCol(m,n,0);return c===C.cream||c===C.pale||c===C.belly?pick([C.tawny,C.side[0],C.side[1]],m,7):c;}
+   return front&&n.x>.55&&m.y<.27?C.legFront:
+   (front?n.z*Math.sign(m.z)<-.5:n.x<-.5&&m.y<.16)?C.legIn:pick(C.leg,m,8);};
+  for(let s=0;s<2;s++){const zs=s?-1:1,el=at(6+2*s,0,0),wr=at(7+2*s,0,0),pw=at(7+2*s,0,-L2),toe=pw.clone().add(V(.028,-.006,0));
+   parts.push(kitChain([{p:at(0,.2,0,.02*zs),r:[.024,.045],bone:0},{p:el,r:[.022,.042],bone:6+2*s},{p:wr,r:[.016,.016],bone:7+2*s},
+    {p:pw.clone().add(V(0,.008,0)),r:[.02,.021],bone:7+2*s},{p:toe,r:[.014,.016],bone:7+2*s}],lv,legCol(true),{},.06,20+s));
+   const b=10+3*s,hip=at(b,0,0),kn=at(b+1,0,0),hk=at(b+2,0,0),hp=at(b+2,0,-FOOT),ht=hp.clone().add(V(.028,-.006,0));
+   parts.push(kitChain([{p:hip,r:[.036,.085],bone:b},{p:kn,r:[.03,.05],bone:b+1},{p:hk,r:[.015,.015],bone:b+2},
+    {p:hp.clone().add(V(0,.008,0)),r:[.02,.021],bone:b+2},{p:ht,r:[.014,.016],bone:b+2}],lv,legCol(false),{from:0},.06,22+s));}
+  // the tail: bushy, widest a little before its middle, tapering over its last third to a point, grizzled above,
+  // pale below, with a black tip
+  parts.push(kitChain([{p:at(4,.02,0),r:[.03,.036],bone:4},{p:at(5,0,0),r:.042,bone:5},{p:at(5,-.06,0),r:.045,bone:5},{p:at(5,-.12,0),r:.036,bone:5},{p:at(5,-.16,0),r:.024,bone:5},{p:at(5,-.19,0),r:.005,bone:5}],lv,
+   (m,n,k)=>k>=7?C.black:n.dot(V(-.84,.54,0))<-.3?C.tailBelow:pick(C.tail,m,9),{from:0,n:7},.1,24));
+  // the ears: large, upright and pointed, each a solid cone, as wide at the base as most of its height and a broad
+  // triangle from the side, about four fifths as deep as it is tall; the opening at the front pale inside a tawny
+  // rim, rufous-tawny behind, a little darker at the tip, which is slightly round; the outer edge flares out. A ring:
+  // the inner edge, the opening bulging a little between its two sides (a hollow would turn the loft's faces
+  // inward), the outer edge, the back. The first ring lies deep in the skull, so the ear grows out of the
+  // head with no gap.
+  const ear=s=>{const ring=(y,w,e,d)=>[V(e,y,-.9*w*s),V(e+.003,y,-.5*w*s),V(e+.004,y,0),V(e+.003,y,.6*w*s),V(e,y,1.15*w*s),V(-d,y,0)];
+   return kitLoft([ring(-.045,.016,.005,.03),ring(-.006,.034,.016,.047),ring(.038,.024,.011,.03),ring(.07,.012,.005,.012),ring(.084,.003,.002,.004)],
+    (k,i)=>k>=3?C.earTip:k<1?C.ear:i==1||i==2?C.earIn:i==0||i==3?C.tawny:C.ear,.05,30+s,lv);};
+  parts.push([16,ear(1)],[17,ear(-1)]);
+  // the eyes: amber, almond-shaped, slanting up toward the ears, in a dark rim, set forward on the slope from the
+  // brow to the muzzle, with pale fur above and below. Each lies flat on the face of the head where a ray from inside
+  // the head leaves it (in the head's frame), so no edge of it stands out of the head. The eye's x runs forward on the
+  // right and back on the left, so its y is up on both sides; slant and line turn with it.
+  const ray=new T.Ray(),tri=[V(),V(),V()],hit=V(),best=V(),fn=V(),e1=V(),e2=V();
+  for(const s of[1,-1]){ray.set(V(.055,0,0),V(.78,.06,s*.62).normalize());let far=-1;
+   for(let i=0;i<bp.length;i+=9){for(let q=0;q<3;q++)tri[q].fromArray(bp,i+3*q).applyMatrix4(toHead);
+    if(ray.intersectTriangle(tri[0],tri[1],tri[2],false,hit)){const d=hit.distanceTo(ray.origin);
+     if(d>far){far=d;best.copy(hit);fn.crossVectors(e1.subVectors(tri[1],tri[0]),e2.subVectors(tri[2],tri[0])).normalize();if(fn.dot(ray.direction)<0)fn.negate();}}}
+   const n=fn.clone(),x=V(1,0,0).addScaledVector(n,-n.x).normalize().multiplyScalar(s),y=V().crossVectors(n,x),
+    m=new T.Matrix4().makeBasis(x,y,n).setPosition(best.addScaledVector(n,.0003));
+   parts.push([18,kitEye({r:.0135,h:.52,slant:-.42*s,iris:C.iris,pupil:'round',pr:.3,rim:0x1a130e,rw:.16,line:s>0?[.15,.45]:[.45,.15],brow:0xe0d3ba},lv),m]);}
+  return{parts,rest:R,sphere:new T.Sphere(V(.05,.35,0),.85)};};
+
+ MODELS.coyote={id:'coyote',name:'Coyote',world:'canyon',kind:'dog',
+  state:'approved',level:'low',replaces:null,
+  len:.66,
+  prop:{withers:[.86,'side-2, side-3'],chest:[.49,'side-2, side-3'],head:[.33,'side-1, published sizes'],muzzle:[.45,'side-1'],
+   ear:[.36,'head-4, head-5, head-6'],tail:[.55,'side-2, published sizes'],hock:[.22,'side-2, low confidence'],
+   skull:[1.85,'head-5, head-6, head-7'],snout:[.63,'head-5, head-6, head-7'],earW:[.8,'front-2'],headW:[.63,'front-2, head-4, head-5, head-6'],
+   chestW:[1.15,'head-1'],eyeH:[1,'side-2, side-3'],reach:[.93,'side-1, side-2'],fore:[.11,'side-2'],pastern:[.062,'side-2'],hindLow:[.062,'side-2']},
+  // crown leans forward, so it finds the top of the skull and not the ring at the neck's joint behind it
+  marks:{nose:{bones:[2],dir:[1,0,0]},skullBack:{bones:[2],dir:[-1,0,0]},eye:{bones:[18],dir:[1,0,0]},crown:{bones:[2],dir:[.3,1,0]},
+   earTip:{bones:[16],dir:[0,1,0]},chest:{bones:[0],dir:[1,0,0]},rump:{bones:[0,10,13],dir:[-1,0,0]},withers:{bones:[0],dir:[0,1,0]},
+   chestLow:{bones:[0],dir:[0,-1,0]},foot:{bones:[7,9],dir:[0,-1,0]},tailRoot:{bones:[4],dir:[.54,.84,0]},tailTip:{bones:[5],dir:[-.45,-.9,0]},
+   hock:{bones:[11,12],dir:[-1,.2,0]},hindFoot:{bones:[12],dir:[0,-1,0]},eyeC:{bones:[18],mid:true},
+   cheekR:{bones:[2,3],dir:[0,0,1]},cheekL:{bones:[2,3],dir:[0,0,-1]},
+   trunkR:{bones:[0,6,8,10,11,13,14],dir:[0,0,1]},trunkL:{bones:[0,6,8,10,11,13,14],dir:[0,0,-1]}},
+  // depths across the head, at right angles to its frame's x (the line of the mouth); leg thicknesses from the side;
+  // the ear's height above the crown, and its width from the front just above the crown (its part inside the head
+  // does not count)
+  spans:{skullD:{cut:{bone:2,bones:[2,3],at:['eyeC','eyeC',0],n:'x',w:'y'}},muzzleD:{cut:{bone:2,bones:[2,3],at:['eyeC','nose',.5],n:'x',w:'y'}},
+   foreT:{cut:{bones:[0,6,7],at:['foot','withers',.39],n:'y',w:'x'}},pastT:{cut:{bones:[6,7],at:['foot','withers',.1],n:'y',w:'x'}},
+   hindT:{cut:{bones:[11,12],at:['hindFoot','withers',.13],n:'y',w:'x'}},earH:['earTip','crown','y'],
+   earBase:{cut:{bones:[16],at:['crown','earTip',.12],n:'y',w:'z'}}},
+  ratios:{len:['chest','rump','x'],withers:['withers','foot','y'],chest:['withers','chestLow','y','withers'],head:['nose','skullBack','d'],
+   muzzle:['nose','eye','d','head'],ear:['earTip','crown','y','head'],tail:['tailRoot','tailTip','d'],hock:['hock','hindFoot','y','withers'],
+   skull:{of:'skullD',per:'muzzleD'},snout:{of:'muzzleD',per:'muzzle'},earW:{of:'earBase',per:'earH'},headW:['cheekR','cheekL','z','head'],
+   chestW:['trunkR','trunkL','z','headW'],eyeH:['eyeC','foot','y','withers'],reach:['skullBack','rump','x'],fore:{of:'foreT',per:'withers'},pastern:{of:'pastT',per:'withers'},hindLow:{of:'hindT',per:'withers'}},
+  // the ears' bases sit inside the head in every pose
+  seats:[{bones:[16,17],on:[1,2,3],base:.006}],
+  blind:['coyote'],
+  refs:{side:'side-1.jpg',head:['head-5.jpg','front-2.jpg']}, // the pictures the sheet shows beside its views
+  opts:{x0:0,y0:0,z0:0},
+  points:{aim:[1,.13,0,0]}, // where its neck meets its head: at 400 mm the frame holds its head and its chest
+  head:[2,3,16,17,18],
+  make,anim:(t,sleep,o,op)=>anim(t,sleep,o,op,false),
+  stand:{t:.5,sleep:0},
+  poses:[{name:'stand',t:.5,sleep:0},{name:'walk',t:9.75,sleep:0},{name:'sniff',t:7.3,sleep:0},{name:'sit by day',t:52,sleep:0},
+   {name:'dusk',t:2,tod:18+20/60},{name:'dusk',t:2,tod:18+25/60},{name:'dusk',t:2,tod:18+40/60},{name:'dusk',t:2,tod:18+45/60},
+   {name:'night',t:2,tod:22},{name:'howl',t:8,tod:22},{name:'dawn',t:2,tod:5+15/60},{name:'dawn',t:2,tod:5+20/60},
+   {name:'dawn',t:2,tod:5+35/60},{name:'dawn',t:2,tod:5+40/60}],
+  shot:{subj:'coyote',lens:'tele',fl:400,ap:8,day:{t:2,tod:12,iso:100},night:{t:12.6,tod:22,iso:3200,fl:200}}};
+}
+
+
+/* ---------- model: the hawk (Canyon road) ---------- */
+// A red-tailed hawk over the gorge, under the rules of MODELS.md. One body from the tail's root to the head, a short
+// hooked beak, the standard eye under a bony brow, broad wings that are one loft each from the body to the hand with
+// five fingers at the tip, a fan of a tail, and legs with feathered thighs. It faces +x with its body's middle at the
+// origin, in metres: about 0.58 m from the beak to the tail's tip, 1.25 m across the wings. Bones: 0 body, 1 neck,
+// 2 head, 3 the tail's root, 4-5 right wing (arm, hand), 6-7 left wing, 8-9 the folded wings (right, left), 10-11 right
+// leg (thigh, foot), 12-13 left leg, 14 eyes (they follow the head; a bone of their own lets the proportion tool find
+// them), 15 the tail's fan, 16 the belly. Bone 0 holds the body's pitch and bank, and the other bones hang from it; the root holds
+// its place and heading.
+// Behaviour: by day it flies a loop about 2 m round its place, over the river. It wanders, speeds up and slows down,
+// flies lower when faster, and banks as the path turns. Every 27 s it slows to a stop and hangs in the air for about
+// 6 s, side on to home, beating its wings and looking down; it beats them too in short bursts as it flies, and every
+// 1.1 s it may turn its head. At dusk it flies to its perch on a dead tree (opts.perch), and at dawn it flies off
+// again; each happens between two steps of the time slider (5 min), so no step shows it half-way. On the perch its
+// wings are folded along its sides; it breathes, and turns its head now and then, holding it still for seconds between,
+// so a long exposure at night shows its face.
+// The wings it flies with and the wings folded on the perch are two parts: as it lands, the open wings sweep back and
+// shrink into the shoulder while the folded ones grow out of it. That swap happens inside the landing, which no step
+// of the slider shows.
+{
+ // The landing by the light (LIT.sleep): from 18:31 to 18:34, and the flight away from 05:26 to 05:29. sleep is
+ // sm((-el-2)/5) of the sun's elevation (4b-light.js); these are its values at those times.
+ const SLP=[.3652,.4803];
+ // the skeleton in the rest pose (gliding, the body level, the wings flat): joints in the model's frame. The head's
+ // frame has x along the line of the mouth and its origin where the neck meets the skull; the eye is at EX, EY in it.
+ const NECK=[.085,.034],NL=.05,EX=.048,EY=.016,SH=[.03,.03,.045],WR=[.03,.031,.335],FSH=[.035,.02,.04],TAILO=[-.11,-.003],
+  KNEE=[-.035,-.065,.03],L1=.075,L2=.066,
+  // perched: the body pitched PB (nose up), its feet at FP (the perch point, in the model's frame)
+  PB=.95,FP=V(.028,-.2,0),
+  F0=V(),F1=V(),F2=V(),B=new T.Matrix4(),Tm=new T.Matrix4(),RZ90=new T.Matrix4().makeRotationZ(Math.PI/2),
+  K=V(),T0=V(),T1=V(),P0=V(),sc=V();
+ // the flight path in the group's frame. path(s) is the place at path time s. Once in HP s, from H0 to H1 s into
+ // the cycle, it slows to a stop and hangs in the air (hov), so path time runs at 1-HK of world time there (tau); the
+ // ramps are HR long.
+ const W0=.7,path=(s,v)=>{const a=W0*s+.55*Math.sin(.29*s+.4)+.35*Math.sin(.61*s+1.9),w=(.16*Math.cos(.29*s+.4)+.21*Math.cos(.61*s+1.9))/W0,
+   r=1.75+.4*Math.sin(.23*s+.7)+.25*Math.sin(.53*s+2.3);
+  return v.set(.7*Math.sin(.11*s+1.1)+.3*Math.sin(.27*s+.2)+Math.cos(a)*r*1.1,.25*Math.sin(.19*s+.5)+.15*Math.sin(.47*s+1.3)-.25*w,
+   .55+.45*Math.sin(.13*s+2.4)+.2*Math.sin(.31*s)+Math.sin(a)*r*.9);},
+  HP=27,H0=13,H1=19,HR=1.4,HK=.96,hov=t=>{const u=((t%HP)+HP)%HP;return sm((u-H0)/HR)*(1-sm((u-H1+HR)/HR));},
+  // path time: world time less HK times the time spent hanging, in closed form (smoothstep's integral is x^3-x^4/2)
+  tau=t=>{const k=Math.floor(t/HP),u=t-k*HP,S=x=>x*x*x-x*x*x*x/2,w=H1-H0-HR,x0=(u-H0)/HR,x1=(u-H1+HR)/HR;
+   return t-HK*(k*w+(u<=H0?0:x0<1?HR*S(x0):x1<=0?HR/2+u-H0-HR:x1<1?w-HR/2+HR*(x1-S(x1)):w));},
+  fly=(t,v)=>path(tau(t),v),
+  burst=(u,b0,b1)=>Math.min(1,3*kitArc(kitRamp(u,b0,b1))),
+  // in flight, every LS s it quickly turns and tilts its head, to a new side or back to the front, and holds it there;
+  // a new side is more likely while it hangs in the air. look(t,j): j 0 turn, 1 tilt, 2 nod, each -1 to 1.
+  LS=1.1,lk=(k,j)=>hash3(k,31,0)<.35+.5*hov(k*LS)?2*hash3(k,37,j)-1:0,
+  look=(t,j)=>{const k=Math.floor(t/LS);return lerp(lk(k-1,j),lk(k,j),sm((t-k*LS)/.25));},
+  // on the perch: a new way to look every LN s, turned to in half a second and then held; about one time in three it
+  // looks straight ahead
+  LN=6.3,nk=(k,j)=>hash3(k,41,0)<.3?0:2*hash3(k,43,j)-1,nlook=(t,j)=>{const k=Math.floor(t/LN);return lerp(nk(k-1,j),nk(k,j),sm((t-k*LN)/.5));};
+
+ // Poses the hawk for world time t and the light (sleep) into o; rest: the rest pose that the mesh is built in.
+ const anim=(t,sleep,o,op,rest)=>{
+  const M=o.M,q=rest?0:1,
+   // f: 0 flying, 1 on the perch. a: on the way there; fl: the flare before it lands; z: landed, its wings folded
+   f=q*sm((sleep-SLP[0])/(SLP[1]-SLP[0])),a=sm(f/.75),fl=sm((f-.4)/.25)*(1-sm((f-.8)/.15)),z=sm((f-.75)/.25),
+   dt=.05,hv=q*hov(t)*(1-a),k0=Math.floor(t/HP)*HP,h0=k0+H0,hr=t-k0<(H0+H1)/2?h0:k0+H1-HR;
+  // As it slows to hang in the air it turns side on to home (+z of the group), a little toward it, so its head shows:
+  // to the side it was heading when the stop began. Both headings are blended as turns from yr, its heading where the
+  // nearer ramp of the stop begins, so the blend never jumps a whole turn. Headings here are angles from +z.
+  fly(h0+dt,F2);fly(h0-dt,F0);const side=(F2.x>F0.x?1:-1)*(Math.PI/2-.35);
+  fly(hr+dt,F2);fly(hr-dt,F0);const yr=Math.atan2(F2.x-F0.x,F2.z-F0.z);
+  fly(t-dt,F0);fly(t,F1);fly(t+dt,F2);
+  const vx=F2.x-F0.x,vy=F2.y-F0.y,vz=F2.z-F0.z,yp=Math.atan2(vx,vz),yaw=yr+lerp(wrapA(yp-yr),wrapA(side-yr),hv),
+   climb=q*lerp(Math.asin(vy/Math.hypot(vx,vy,vz)),.45,hv),
+   ax=(F2.x-2*F1.x+F0.x)/(dt*dt),az=(F2.z-2*F1.z+F0.z)/(dt*dt),bank=-q*clamp(.26*(ax*Math.cos(yp)-az*Math.sin(yp)),-.42,.42)*(1-a),
+   u=((t%HP)+HP)%HP,e=q*Math.max(burst(u,3,4.6),burst(u,8.6,9.8),burst(u,H1-.6,H1+1.6),Math.min(1,1.25*hv))*(1-a),ph=t*Math.PI*5, // 2.5 beats a second
+   up=Math.max(0,-Math.sin(ph)),dn=Math.max(0,Math.sin(ph));
+  // the root: on the path, or on the way to the perch, where the feet (FP) stand on opts.perch
+  const pr=op.perch,ryP=pr.ry,cP=Math.cos(ryP),sP=Math.sin(ryP),ryF=yaw-Math.PI/2;
+  o.root.x=q*(lerp(F1.x,pr.p[0]-(cP*FP.x+sP*FP.z),a)+hv*.04*Math.sin(t*1.7));
+  o.root.y=q*(lerp(F1.y,pr.p[1]-FP.y,a)-.02*e*Math.cos(ph));
+  o.root.z=q*(lerp(F1.z,pr.p[2]-(-sP*FP.x+cP*FP.z),a)+hv*.03*Math.sin(t*1.3+1));
+  o.root.ry=q*(ryF+wrapA(ryP-ryF)*sm((a-.4)/.6));
+  // the body: it climbs and dives with the path, holds itself up as it hangs in the air and as it flares, stands up on
+  // the perch; it banks as the path turns. On the perch it breathes (the body alone, not the bones that hang from it).
+  const P=lerp(climb*(1-a)+.55*fl,PB,z);
+  kitBone(B,null,0,0,0,bank,0,P,'YZX');
+  M[0].copy(B).scale(sc.set(1,1+.012*z*Math.sin(t*2),1+.012*z*Math.sin(t*2)));
+  // the belly (16): perched, the feathers are fluffed and the body is deep; in flight they lie flat and the body is a
+  // slim spindle, so the belly is drawn up toward the spine (the rest pose keeps it at full depth)
+  M[16].copy(M[0]).scale(sc.set(1,rest?1:lerp(.62,1,z),1));
+  // the neck: in line with the body in flight; on the perch it leans forward from the upright body, so the bend from
+  // the body to the level head is shared by the neck's two ends (a sharp fold at the throat would leave a gap)
+  const np=q*lerp(.05,-.25,z);
+  // the head keeps its own pitch as the body pitches: in flight it looks down for prey, more as it hangs in the air;
+  // flaring it looks at the perch; on the perch it looks out level. It keeps level as the body banks, and looks about.
+  const hw=lerp(lerp(-.22-.55*hv-.12*look(t,2),-.45,fl),-.04+.08*nlook(t,2),z),
+   turn=lerp(-.3*bank+.7*look(t,0)+.05*Math.sin(t*2.1+1),.9*nlook(t,0),z),
+   tilt=lerp(-.85*bank+.35*look(t,1),.12*nlook(t,1),z);
+  // the neck turns and tilts half as far as the head, so no ring of the neck turns far from the next
+  kitBone(M[1],B,NECK[0],NECK[1],0,q*tilt/2,q*turn/2,np,'YZX');
+  kitBone(M[2],M[1],NL,0,0,q*tilt/2,q*turn/2,q*(hw-P-np),'YZX');
+  M[14].copy(M[2]);
+  // the tail: a little up in flight, spread and down as it hangs in the air and as it flares, closed on the perch;
+  // it twists with the bank. The fan (15) spreads, its root (3) does not, so the tail widens from its root to its tip.
+  // Their y runs back along the tail (RZ90), so the seat check finds the root.
+  const tp=q*lerp(lerp(-.06+.4*hv,.45,fl),.08,z),spread=lerp(1,lerp(lerp(2+.6*hv,2.4,fl),.72,z),q);
+  kitBone(Tm,B,TAILO[0],TAILO[1],0,-.4*bank,0,tp,'YZX');M[3].copy(Tm).multiply(RZ90);M[15].copy(Tm).scale(sc.set(1,1,spread)).multiply(RZ90);
+  // The wings. Gliding they are held a little up (dihedral) and slightly back; in a beat the arm swings up and down,
+  // and on the upstroke the hand sweeps back. Flaring they are raised and swept forward. Landing, they sweep back and
+  // shrink into the shoulder (kw) as the folded wings grow out of it (kf).
+  const ar=q*lerp(lerp(.13+e*(.55*Math.cos(ph)-.08),.65,fl),-.2,z),ay=q*lerp(lerp(.08,-.2,fl),1.3,z),ap=q*lerp(lerp(.06+.12*e*Math.sin(ph),-.5,fl),0,z),
+   hy=q*lerp(lerp(.12+.7*e*up,.02,fl),2,z),hr2=q*lerp(lerp(.06-.08*e*up+.1*e*dn,-.08,fl),0,z),
+   // (the rest pose has both at full size: the kit inverts the rest matrices)
+   kw=rest?1:Math.max(.001,1-sm((z-.3)/.6)),kf=rest?1:Math.max(.001,sm((z-.2)/.5));
+  for(const s of[1,-1]){const b=s>0?4:6;
+   kitBone(M[b],B,SH[0],SH[1],s*SH[2],-s*ar,-s*ay,-ap,'YXZ');M[b].scale(sc.set(kw,kw,kw));
+   kitBone(M[b+1],M[b],WR[0]-SH[0],WR[1]-SH[1],s*(WR[2]-SH[2]),-s*hr2,-s*hy,-.02*q,'YXZ');
+   kitBone(Tm,B,FSH[0],FSH[1],s*FSH[2],0,0,Math.PI/2,'XYZ');M[s>0?8:9].copy(Tm).scale(sc.set(kf,kf,kf));}
+  // The legs, from the knee inside the belly: standing (the rest pose), trailed back under the tail in flight with the
+  // heel bent up into the belly, lowered a little as it hangs in the air, reaching forward as it flares, and on the perch, where
+  // the feet hold it. Out of the belly the heel bends back.
+  for(const s of[1,-1]){const b=s>0?10:12;K.set(KNEE[0],KNEE[1],s*KNEE[2]).applyMatrix4(B);
+   if(rest){T0.set(-.01,-.185,s*.034);P0.set(-1,0,0);}
+   else{T0.set(-.1,-.014,s*.022).lerp(T1.set(-.07,-.075,s*.03),hv).lerp(T1.set(.07,-.13,s*.035),fl).applyMatrix4(B).lerp(T1.set(FP.x,FP.y,s*.028),z);
+    P0.set(0,1,0).lerp(T1.set(-1,0,0),Math.max(hv,fl)).transformDirection(B).lerp(T1.set(-1,0,0),z).normalize();}
+   kitReach(M[b],M[b+1],K,T0,L1,L2,P0);}
+ };
+
+ // the colours (the references: refs/hawk/), an adult of the pale western form: dark brown above, a white breast
+ // with a band of dark streaks across the belly, a white underwing with a dark bar along its leading edge and a dark
+ // mark at the wrist, a rufous tail, pale buff below, with a dark band near its tip
+ const C={back:[0x5a3e28,0x654630,0x553a26],mott:0x8d6c4a,side:[0x7a5638,0x84603e,0x73513a],breast:0xf8e6c8,cream:0xf4e4c8,
+  band:[0x5e4128,0x6e4c30,0x553b26],flank:0xc39a70,crown:[0x5c3f28,0x664831],brow:0x6a4a30,face:0x7c5536,cheek:0x9a6e48,lore:0xc4a27a,
+  throat:0xf4ead8,malar:0x5a3a24,cere:0xd8b947,beak:0x55585e,tip:0x26262a,iris:0xa8652c,feet:0xe1bd43,claw:0x1b1a1a,
+  tail:[0xc4804f,0xba784a],tailBand:0x3a2418,tailTip:0xe0d2bc,tailBelow:0xeed2c0,tailBelowBand:0xd4a890,
+  cov:[0x6e4e33,0x7d5a3a],covPale:0x9a7a56,flight:0x4e3624,hand:0x463020,bar:0x3e2a1c,under:0xf4e8e2,underF:[0xe6dcd4,0xdcd2ca],
+  trail:0x5a4c44,finger:0x2e2620,fingerTop:0x3a2a1e,thigh:[0xe8cfa0,0xdcc08e],thighBar:0xc8885a,prim:0x3a281c,fold:[0x7a5638,0x84603e,0x6e4e33]};
+ // The underside of the wings and the tail is drawn UB times brighter than its colour: those feathers let the light
+ // through, so from below, in their own shade, a red-tail's wings read white; lit only by the ground's light they would
+ // look brown. The tail, thicker, lets less through (UT). The belly, which lets no light through, is drawn a little brighter (UBB), so it stays as pale as the
+ // wings beside it. glow brightens by k the faces of geometry g that face down (normal's y below ny) in the rest pose.
+ const UB=2.6,UBB=1.5,UT=1.8,glow=(g,k=UB,ny=-.3)=>{const p=g.attributes.position.array,c=g.attributes.color.array,a=V(),b=V(),d=V();
+  for(let i=0;i<p.length;i+=9){a.fromArray(p,i);b.fromArray(p,i+3).sub(a);d.fromArray(p,i+6).sub(a);b.cross(d).normalize();
+   if(b.y<ny)for(let j=i;j<i+9;j++)c[j]*=k;}return g;};
+ // the white breast, which faces forward in the rest pose, is drawn a little brighter too: perched, it faces the
+ // camera and the sky more than the sun
+ const glowFront=g=>{const p=g.attributes.position.array,c=g.attributes.color.array,a=V(),b=V(),d=V();
+  for(let i=0;i<p.length;i+=9){a.fromArray(p,i);b.fromArray(p,i+3).sub(a);d.fromArray(p,i+6).sub(a);b.cross(d).normalize();
+   if(b.x>.5&&a.x>0)for(let j=i;j<i+9;j++)c[j]*=1.25;}};
+ const pick=(c,m,k)=>Array.isArray(c)?c[Math.floor(hash3(m.x*53,m.y*59,m.z*61+k)*c.length)]:c,
+  wan=(m,k)=>hash3(m.x*41,m.y*43,m.z*47+k)-.5; // -.5 to .5, one value for each face
+ // a half ring for kitBody: from the top middle to the bottom middle, ht above the spine, hb below, w half wide. ph
+ // moves the corners between the two middles round by that part of a step: the body turns every second ring so, and
+ // its faces zigzag instead of lining up in rows, which the light would show as stripes.
+ const half=(ht,hb,w,n=6,ph=0)=>Array.from({length:n},(_,j)=>{const a=Math.PI/2-Math.PI*(j==0||j==n-1?j:j+ph)/(n-1),c=Math.cos(a);return[w*Math.pow(Math.abs(c),.8)*(j==0||j==n-1?0:1),(a>=0?ht:hb)*Math.sin(a)];});
+
+ const make=lv=>{
+  const o={M:Array.from({length:17},()=>new T.Matrix4()),root:{x:0,y:0,z:0,ry:0}};
+  anim(0,0,o,MODELS.hawk.opts,true);
+  const R=o.M.map(m=>m.clone()),toHead=R[2].clone().invert(),hv=V(),hn=V(),N3=new T.Matrix3().getNormalMatrix(toHead),
+   at=(b,x,y,z=0)=>V(x,y,z).applyMatrix4(R[b]),hup=V(0,1,0).applyMatrix3(new T.Matrix3().setFromMatrix4(R[2]));
+  // The body, the neck and the head as stations along the spine: [x, y, height above, depth below, half width]. A
+  // deep, broad barrel of a body, deepest and widest at the lower breast, which rounds forward under the neck and back
+  // into the belly; the back is rounded and narrows into the root of the tail.
+  const BS=[[-.15,-.004,.02,.03,.04],[-.12,-.002,.038,.07,.068],[-.08,.002,.058,.118,.072],[-.035,.006,.076,.152,.07],
+   [.01,.008,.078,.15,.07],[.05,.01,.07,.13,.062],[.08,.012,.064,.1,.05],[.097,.016,.058,.074,.042]],
+   st=BS.map(([x,y,ht,hb,w],i)=>({p:V(x,y,0),ring:half(ht,hb,w,6,i%2?.3:-.2),bone:0}));
+  // a short, thick neck: its first ring follows the neck and the body half and half, the ring at the joint with the
+  // head (the back of the skull) the head and the neck. The head's first ring stays well in front of the joint, and
+  // the neck's first ring in front of the body's last: rings closer than that would cross as the head bends and turns,
+  // and the surface between them would fold and leave a gap.
+  st.push({p:at(1,.02,0),ring:half(.07,.04,.046),bone:[1,0,.5]},{p:at(1,NL,.002),ring:half(.03,.037,.038),bone:[2,1,.5]});
+  // The head of a bird of prey, in its own frame (x along the mouth's line), traced from the side and front
+  // references: [x, top, [side, up] of the crown's edge, of the brow, of the cheek and of the jaw, bottom]. The crown
+  // is highest over the eyes and rounded across, and falls away behind them to the nape; the head is broadest just
+  // behind the eyes and narrows fast in front of them, so the face where the eyes sit turns well forward (a hunter's
+  // eyes); the brow juts out over them, so they look out from under it; the cheeks narrow to the chin; the forehead
+  // slopes down to the cere; the throat runs back and down into the neck.
+  const HS=[[.026,.028,[.02,.025],[.036,.017],[.036,.002],[.024,-.018],-.026],
+   [.033,.0325,[.023,.0295],[.038,.023],[.039,.007],[.027,-.014],-.024],[.046,.033,[.017,.0295],[.031,.026],[.029,.006],[.018,-.011],-.017],
+   [.06,.0305,[.012,.0275],[.019,.0255],[.0175,.007],[.013,-.005],-.009],
+   [.07,.029,[.011,.026],[.0155,.021],[.0145,.009],[.01,.003],0],[.078,.026,[.008,.023],[.011,.019],[.0105,.011],[.007,.007],.005]];
+  for(const[x,top,c1,c2,c3,c4,bot]of HS)st.push({p:at(2,x,0),ring:[[0,top],c1,c2,c3,c4,[0,bot]],bone:2,up:hup});
+  const NH=st.length-HS.length; // the first station of the head; the neck's two stations come before it
+  const bodyCol=(m,n,k)=>{
+   if(k>=NH){ // the head, and the cap at its front, inside the beak
+    hv.copy(m).applyMatrix4(toHead);hn.copy(n).applyMatrix3(N3).normalize();const x=hv.x,y=hv.y;
+    if(hn.y<-.5||y<EY-.012&&Math.abs(hn.z)<.8)return C.throat;           // the white throat and chin
+    if(hn.y>.55)return pick(C.crown,m,5);                                 // a brown crown
+    if(x>EX-.004&&Math.abs(y-.004)<.003&&Math.abs(hn.z)>.4)return C.cere;  // the yellow gape, from the beak to below the eye
+    if(x>EX+.007&&y<EY+.005)return C.lore;                                // buff between the eye and the cere
+    if(y>EY+.006&&Math.abs(hn.z)>.35)return C.brow;                       // the brow over the eye, a little darker
+    if(x<EX-.012)return pick(C.crown,m,6);                                // the nape
+    if(y<EY-.004)return x<EX-.006?C.malar:C.cheek;                        // the cheek brown, a dark stripe behind it
+    return C.face;}                                                       // brown feathers round the eye, under the brow
+   if(k>=NH-2){ // the neck: brown above and on its sides, the pale throat in front running down into the breast
+    const fr=n.x*Math.cos(.6)-n.y*Math.sin(.6); // how far the face looks forward and down
+    return n.y<-.5||fr>.7+.1*wan(m,7)?(hash3(m.x*67,m.y*71,m.z*73)<.2?C.malar:C.throat):n.y>.3?pick(C.back,m,3):pick(C.side,m,4);}
+   // the body: a dark brown back, mottled paler; brown sides, and the brown of the neck's sides running down onto the
+   // top of the breast; a cream breast; a band of dark streaks on the cream belly, between the breast and the legs; a
+   // pale buff vent
+   if(n.y>.5+.2*wan(m,1))return hash3(m.x*31,m.y*37,m.z*29)<.22?C.mott:pick(C.back,m,1);
+   if(n.y>.15+.15*wan(m,2))return pick(C.side,m,2);
+   if(m.x>.075&&Math.abs(n.z)>.4)return pick(C.side,m,5);
+   if(m.x>-.08+.012*wan(m,6)&&m.x<-.005)return hash3(m.x*71,m.y*73,m.z*79)<.3+.35*Math.abs(n.z)?pick(C.band,m,3):C.cream;
+   if(m.x>.02)return n.y>-.1&&Math.abs(n.z)>.8?C.flank:C.breast;
+   return m.x<-.11?C.cream:hash3(m.x*83,m.y*89,m.z*97)<.25?C.flank:C.cream;};
+  const[bskin,body]=kitBody(st,lv,bodyCol,.06,11),bp=body.attributes.position.array;glow(body,UBB,-.5);glowFront(body);
+  // the body's points below the spine follow bone 16 more the lower they are, so in flight the belly is drawn up
+  const bv=V(),skin=i=>{const b=bskin(i);if(b[0]!==0||b[1]!==0)return b;bv.fromArray(bp,3*i);const f=sm(clamp(-bv.y/.07,0,1));return f>0?[16,0,f]:b;};
+  const parts=[[skin,body]];
+  // The beak: a short, deep upper mandible that arches over and hooks down past the lower one, as a loft along the
+  // curve of its middle: [x, y, half depth, half width, where its up points]. Yellow cere at its base, blue-grey,
+  // then a dark tip. Its first ring lies inside the head.
+  const UP=[[.072,.012,.011,.0078,[0,1]],[.078,.0125,.0115,.007,[0,1]],[.084,.012,.0105,.006,[0,1]],[.089,.0095,.0078,.0046,[.4,1]],
+   [.0925,.0045,.0048,.0033,[1,1]],[.092,-.0015,.0032,.0022,[1,.2]],[.09,-.0065,.001,.001,[1,-.3]]];
+  const beak=(rows,shape,col,seed)=>kitBody(rows.map(([x,y,d,w,u])=>({p:at(2,x,y),ring:shape(d,w),bone:2,up:V(u[0],u[1],0).applyMatrix3(new T.Matrix3().setFromMatrix4(R[2]))})),lv,col,.04,seed);
+  parts.push(beak(UP,(d,w)=>[[0,d],[w*.45,d*.8],[w,-d*.1],[w*.9,-d*.6],[0,-d*.7]],(m,n,k)=>k<=1?C.cere:k<=3?C.beak:C.tip,40));
+  // the lower mandible, grey, tucked inside the upper one's edges, so only a thin line of it shows below them
+  parts.push(beak([[.071,.005,.006,.0068,[0,1]],[.078,.005,.0052,.0056,[0,1]],[.083,.0055,.0035,.0036,[0,1]],[.0855,.0062,.001,.0014,[0,1]]],
+   (d,w)=>[[0,d*.3],[w,d*.2],[w*.7,-d*.8],[0,-d]],()=>C.beak,41));
+  // The wings in flight, each one loft from inside the body to the hand: rings across the wing from the root to the
+  // hand, [z, leading edge, trailing edge, thickness, height]. Broad, its trailing edge bulging behind the arm, the
+  // leading edge bent forward at the wrist, the hand tapering to the fingers. A ring's edges: 0-3 the top from the leading to the trailing edge, 4-7 the underside
+  // back to the leading edge. The first ring follows the body and the arm half and half, the wrist's the arm and the
+  // hand.
+  const WING=[[.035,.075,-.172,.028,.026],[.1,.082,-.19,.02,.028],[.21,.092,-.194,.016,.03],[.335,.1,-.168,.013,.031],[.435,.078,-.13,.01,.032],[.515,.048,-.095,.007,.033]],
+   WB=s=>{const a=s>0?4:6;return[[a,0,.5],a,a,[a+1,a,.5],a+1,a+1];},
+   ring=(s,z,le,te,th,y)=>[V(le,y,s*z),V(lerp(le,te,.12),y+th*.8,s*z),V(lerp(le,te,.35),y+th,s*z),V(lerp(le,te,.7),y+th*.55,s*z),V(te,y,s*z),V(lerp(le,te,.85),y-th*.15,s*z),V(lerp(le,te,.4),y-th*.3,s*z),V(lerp(le,te,.12),y-th*.22,s*z)],
+   // above: brown coverts, mottled, and dark flight feathers, darker on the hand; below: the dark bar along the arm's
+   // leading edge, white coverts with a dark mark at the wrist, pale flight feathers, a dark trailing edge
+   wingCol=(k,i,m)=>i<2?(k>=3?C.hand:hash3(m.x*61,m.y*67,m.z*71)<.25?C.covPale:pick(C.cov,m,12)):i<4?(k>=3?C.hand:C.flight):
+    i==4?C.trail:i==5?pick(C.underF,m,13):i==6?(k==3?C.bar:C.under):(k<3?C.bar:C.under);
+  // the five fingers at the tip of each hand, fanned from forward to back: their roots on the hand's tip [x], how far
+  // each turns forward from straight out, their lengths
+  const FX=[.038,.012,-.016,-.044,-.07],FA=[.32,.14,-.04,-.22,-.42],FL=[.115,.142,.15,.139,.115];
+  for(const s of[1,-1]){const g=glow(kitLoft(WING.map(r=>ring(s,...r)),wingCol,.08,50+s,lv)),sk=WB(s);parts.push([kitBind(g,k=>sk[k]),g]);
+   for(let i=0;i<5;i++){const r0=V(FX[i],.033,s*.505),d=V(Math.sin(FA[i]),0,s*Math.cos(FA[i])),acr=V(Math.cos(FA[i]),0,-s*Math.sin(FA[i])),
+     fr=(c,w,t)=>[c.clone().addScaledVector(acr,w/2),c.clone().add(V(0,t,0)),c.clone().addScaledVector(acr,-w/2),c.clone().add(V(0,-t*.5,0))];
+    parts.push([s>0?5:7,glow(kitLoft([fr(r0,.036,.004),fr(r0.clone().addScaledVector(d,FL[i]*.5),.034,.0035),fr(r0.clone().addScaledVector(d,FL[i]*.78),.026,.0025),fr(r0.clone().addScaledVector(d,FL[i]),.012,.001)],
+     (k,j)=>j<2?C.fingerTop:k>=1?C.finger:pick(C.underF,r0,14),.06,60+i+(s>0?0:5),lv)),new T.Matrix4(),true]);}}
+  // The folded wings, each a curved plate that lies on the body's upper side, from the shoulder over the back to the
+  // tips, which lie close together over the tail and do not reach its end. A row: [x, the angles round the body of the
+  // plate's upper and lower edges (0 at the side, 90 on top of the back), its thickness, its size against the body's
+  // section]. The body's rows give the section the plate lies on, and past the body's end the TIPS rows, which lie on
+  // the tail as it hangs a little down on the perch. Both the plate's edges dip just under the body's surface, so no
+  // gap shows under them. The first ring lies inside the body; the bone's y runs back along the wing, so the seat check takes that ring as
+  // its base. Mottled warm brown coverts in front, blackish primaries behind.
+  const TIPS=[[-.285,-.006,.008,.006,.008],[-.256,-.003,.01,.008,.014],[-.19,.004,.013,.012,.022]],
+   sec=x=>{const R=[...TIPS,...BS];let i=0;while(i<R.length-2&&x>R[i+1][0])i++;const a=R[i],b=R[i+1],f=clamp((x-a[0])/(b[0]-a[0]),0,1);return a.map((v,j)=>lerp(v,b[j],f));},
+   FW=[[.094,40,10,.003,.45],[.082,62,0,.009,1],[.045,76,-24,.024,1],[-.005,78,-28,.026,1],[-.06,78,-30,.024,1],[-.12,80,-24,.02,1],[-.19,80,-25,.007,1],[-.256,82,-20,.004,1],[-.282,84,0,.0015,1]];
+  for(const s of[1,-1])parts.push([s>0?8:9,kitLoft(FW.map(([x,a0,a1,th,k])=>{const[,y0,ht,hb,w]=sec(x),
+     pt=(a,d)=>{a*=Math.PI/180;const z=k*w*Math.pow(Math.cos(a),.8),y=k*(a>=0?ht:hb)*Math.sin(a),o=V(0,y,z).normalize();return V(x,y0+y+o.y*d,s*(z+o.z*d));};
+    return[pt(a0,-.002),pt(lerp(a0,a1,.33),th),pt(lerp(a0,a1,.67),th),pt(a1,-.002),pt(lerp(a0,a1,.67),-.008),pt(lerp(a0,a1,.33),-.008)];}),
+   (k,i,m)=>m.x<-.12?C.prim:i==4?pick(C.side,m,15):hash3(m.x*91,m.y*29,m.z*37)<.3?C.covPale:pick(C.fold,m,16),.08,70+s,lv),new T.Matrix4(),true]);
+  // The tail, a thin fan along -x: [x, half width, half thickness, height]; the fan bone spreads it. Closed, it is about a
+  // fifth of the body's length wide at its tip. Brick red above with a dark band near its pale tip, pale buff below.
+  const TS=[[-.105,.024,.02,-.003],[-.155,.032,.017,-.004],[-.21,.04,.014,-.005],[-.27,.046,.012,-.006],[-.305,.048,.011,-.006],[-.33,.045,.01,-.006],[-.35,.034,.008,-.006]];
+  {const g=glow(kitLoft(TS.map(([x,w,th,y])=>[V(x,y+th,0),V(x,y+th*.7,w*.6),V(x,y,w),V(x,y-th*.6,w*.6),V(x,y-th,0),V(x,y-th*.6,-w*.6),V(x,y,-w),V(x,y+th*.7,-w*.6)]),
+    (k,i,m,n)=>n.y>=0?(k>=5||k<0&&m.x<-.3?C.tailTip:k==4?C.tailBand:pick(C.tail,m,17)):k==4?C.tailBelowBand:C.tailBelow,.06,80,lv),UT),
+   sk=[[3,15,1],[3,15,.55],[15,3,.8],[15,15,1],[15,15,1],[15,15,1],[15,15,1]];
+   parts.push([kitBind(g,k=>sk[k]),g]);}
+  // The legs, through the joints of the rest pose: thick feathered thighs ("trousers"), pale with rufous bars, whose
+  // feathers hang over the heel and nearly half the tarsus; below them the short, thin yellow tarsus; three strong toes
+  // forward and one back, yellow, with long black talons.
+  for(const s of[1,-1]){const b=s>0?10:12,kn=at(b,0,0),hl=at(b+1,0,0),ft=at(b+1,0,-L2);
+   const leg=kitChain([{p:kn,r:.036,bone:b},{p:kn.clone().lerp(hl,.55),r:.032,bone:b},{p:hl.clone().lerp(kn,.14),r:.024,bone:b},{p:hl,r:.015,bone:b+1},
+     {p:hl.clone().lerp(ft,.45),r:.0085,bone:b+1},{p:hl.clone().lerp(ft,.52),r:.0065,bone:b+1},{p:ft,r:.0048,bone:b+1}],lv,
+    (m,n,k)=>k>=9?C.feet:k<1?C.cream:k>=4?C.thigh[0]:hash3(m.x*53,m.y*41,m.z*67)<.3?C.thighBar:pick(C.thigh,m,18),{from:0},.05,90+s);
+   glow(leg[1],UBB,-.5);parts.push(leg);
+   const toes=[];for(const a of[-.45,0,.45]){const e=ft.clone().add(V(Math.cos(a)*.036,-.005,Math.sin(a)*.036));toes.push([e,V(Math.cos(a)*.009,-.012,Math.sin(a)*.009)]);}
+   toes.push([ft.clone().add(V(-.026,-.005,0)),V(-.006,-.012,0)]);
+   for(const[e,d]of toes){parts.push([b+1,kitPaint(kitRod(ft,e,.0055,.0042,5),()=>C.feet,0),new T.Matrix4(),true],[b+1,kitPaint(kitRod(e,e.clone().add(d),.0036,0,4),()=>C.claw,0),new T.Matrix4(),true]);}}
+  // The eyes: large and amber-brown, turned well forward, under the brow. Each lies on the face of the head where a ray from
+  // inside the head leaves it (in the head's frame), facing as that face does but turned up to nearly level: its top
+  // sinks under the brow, which so cuts it off, and its lower edge stands out less than a millimetre. The eye's x runs
+  // forward on the right and back on the left, so its y is up on both sides.
+  const ray=new T.Ray(),tri=[V(),V(),V()],hit=V(),best=V(),fn=V(),e1=V(),e2=V();
+  for(const s of[1,-1]){ray.set(V(EX-.02,EY,0),V(.6,0,s).normalize());let far=-1;
+   for(let i=0;i<bp.length;i+=9){for(let k=0;k<3;k++)tri[k].fromArray(bp,i+3*k).applyMatrix4(toHead);
+    if(ray.intersectTriangle(tri[0],tri[1],tri[2],false,hit)){const d=hit.distanceTo(ray.origin);
+     if(d>far){far=d;best.copy(hit);fn.crossVectors(e1.subVectors(tri[1],tri[0]),e2.subVectors(tri[2],tri[0])).normalize();if(fn.dot(ray.direction)<0)fn.negate();}}}
+   const n=fn.clone();n.y=Math.max(n.y,-.04);n.normalize();const x=V(1,0,0).addScaledVector(n,-n.x).normalize().multiplyScalar(s),y=V().crossVectors(n,x),
+    m=new T.Matrix4().makeBasis(x,y,n).setPosition(best.addScaledVector(n,.0003));
+   parts.push([14,kitEye({r:.007,h:1,slant:Math.PI/6,iris:C.iris,pupil:'round',pr:.44,rim:0x2a1c12,rw:.16},lv),m]);}
+  // more light from the sky than the kit's material has, so its pale underside reads from below
+  return{parts,rest:R,sphere:new T.Sphere(V(0,0,0),.75),mat:wm(0xffffff,{vertexColors:true,envMapIntensity:.7})};};
+
+ // the moments the wings and the body are measured in: gliding with the wings open and nearly level (it banks 0.1 rad
+ // then), and on the perch (the stand), looking straight ahead
+ const GP={t:12.5,sleep:0};
+ MODELS.hawk={id:'hawk',name:'Hawk',world:'canyon',kind:'bird',
+  state:'approved',level:'low',replaces:null,ground:false,
+  len:.53,
+  prop:{span:[2.25,'published sizes; fly-1 2.29'],chord:[.22,'fly-1'],bodyW:[.23,'fly-1'],tail:[.41,'published sizes'],
+   height:[.7,'side-1 .66, side-2 .73'],wing:[.7,'published sizes; side-1 .75, side-2 .69'],tailOut:[.13,'side-1 .15, side-2 .11'],
+   head:[.19,'side-2 .20, head-1'],eyeD:[.3,'head-1'],crown:[.32,'side-2 (head-1, .46, has its crown feathers raised)'],beakD:[.42,'head-1 .45, side-2 .39'],
+   headW:[.75,'front-2, low confidence'],skull:[.45,'head-1, low confidence'],
+   // on the perch, over its height: how deep it is from the side, half-way up; how wide from behind, 0.4 of the way
+   // up; the eye's height; how far the beak reaches ahead of the feet; the bare tarsus half-way down it, and the
+   // feathered leg just above the bare part (14% and 18% of the height above the lowest claw)
+   depth:[.6,'side-2 .62; side-3 and front-1 (three-quarter views) .62, .59'],chestW:[.47,'back-1 (from behind)'],
+   eyeH:[.94,'side-2 .95, side-3 .93'],reach:[.31,'side-2 (the others turn the head)'],
+   tarsus:[.03,'side-2 .027; front-1 .036, seen from below'],trousers:[.042,'side-2']},
+  // in flight (GP): the beak's and the tail's tips, the wingtips, the body's sides and the tail's root; on the perch:
+  // the head's points, the feet, the folded wing's ends (along the body as it stands) and the tail's tip
+  marks:{beak:{bones:[2],dir:[1,0,0],pose:GP},tailTip:{bones:[15],dir:[-1,0,0],pose:GP},tipR:{bones:[5],dir:[0,0,1],pose:GP},tipL:{bones:[7],dir:[0,0,-1],pose:GP},
+   bodyR:{bones:[0],dir:[0,0,1],pose:GP},bodyL:{bones:[0],dir:[0,0,-1],pose:GP},tailRoot:{bones:[3],dir:[1,0,0],pose:GP},
+   crown:{bones:[2],dir:[0,1,0]},foot:{bones:[11,13],dir:[0,-1,0]},eyeC:{bones:[14],mid:true},eyeTop:{bones:[14],dir:[0,1,0]},eyeBot:{bones:[14],dir:[0,-1,0]},
+   beakP:{bones:[2],dir:[1,0,0]},skullBack:{bones:[2],dir:[-1,0,0]},cheekR:{bones:[2],dir:[0,0,1]},cheekL:{bones:[2],dir:[0,0,-1]},
+   wrist:{bones:[8],dir:[.58,.81,0]},wingEnd:{bones:[8],dir:[-.58,-.81,0]},tailEnd:{bones:[15],dir:[-.52,-.85,0]},footMid:{bones:[11,13],mid:true}},
+  spans:{chordC:{cut:{bones:[4],at:['bodyR','tipR',.12],n:'z',w:'x',pose:GP}},eyeToBeak:['eyeC','beakP','d'],eyeSize:['eyeTop','eyeBot','y'],
+   skullD:{cut:{bone:2,bones:[2],at:['eyeC','eyeC',0],n:'x',w:'y'}},beakDc:{cut:{bone:2,bones:[2],at:['eyeC','beakP',.7],n:'x',w:'y'}},crownH:['eyeC','crown','y'],
+   depthC:{cut:{bones:[0,8,9,16],at:['foot','crown',.5],n:'y',w:'x'}},chestWC:{cut:{bones:[0,8,9,16],at:['foot','crown',.4],n:'y',w:'z'}},
+   eyeHt:['eyeC','foot','y'],tarsusC:{cut:{bones:[11],at:['foot','crown',.14],n:'y',w:'x'}},trousersC:{cut:{bones:[11],at:['foot','crown',.178],n:'y',w:'x'}}},
+  ratios:{len:['beak','tailTip','d'],span:['tipR','tipL','z'],chord:{of:'chordC',per:'span'},bodyW:['bodyR','bodyL','z'],tail:['tailRoot','tailTip','x'],
+   height:['crown','foot','y'],wing:['wrist','wingEnd','d'],tailOut:['wingEnd','tailEnd','d'],head:['beakP','skullBack','d'],
+   eyeD:{of:'eyeSize',per:'eyeToBeak'},crown:{of:'crownH',per:'eyeToBeak'},beakD:{of:'beakDc',per:'eyeToBeak'},headW:['cheekR','cheekL','z','head'],
+   skull:{of:'skullD',per:'head'},depth:{of:'depthC',per:'height'},chestW:{of:'chestWC',per:'height'},eyeH:{of:'eyeHt',per:'height'},
+   reach:['beakP','footMid','x','height'],tarsus:{of:'tarsusC',per:'height'},trousers:{of:'trousersC',per:'height'}},
+  // the folded wings and the tail lie on the body with their roots inside it in every pose
+  seats:[{bones:[8],on:[0,16],base:.004},{bones:[9],on:[0,16],base:.004},{bones:[3],on:[0,16],base:.01}],
+  blind:['hawk','red-tailed hawk','buzzard','buteo'],
+  refs:{side:'side-2.jpg',head:['head-1.jpg','front-2.jpg']}, // the pictures the sheet shows beside its views
+  opts:{perch:{p:[0,0,0],ry:0}},
+  points:{aim:[0,0,0,0]}, // the body's middle: at 400 mm the frame holds the whole bird
+  head:[2,14],
+  make,anim:(t,sleep,o,op)=>anim(t,sleep,o,op,false),
+  stand:{t:50,sleep:1},
+  poses:[{name:'perched',t:2,sleep:1},{name:'perched',t:50,sleep:1,view:'front'},{name:'glide',t:12.5,sleep:0,view:'under'},{name:'glide',t:1,sleep:0},
+   {name:'wings up',t:3.9,sleep:0,view:'under'},{name:'wings down',t:3.7,sleep:0,view:'under'},{name:'hanging in the air',t:16,sleep:0,view:'under'},
+   {name:'dusk',t:2,tod:18.5},{name:'dusk',t:2,tod:18+35/60},{name:'dawn',t:2,tod:5+25/60},{name:'dawn',t:2,tod:5.5},{name:'night',t:12.6,tod:22}],
+  shot:{subj:'hawk',lens:'tele',fl:100,ap:8,day:{t:1,tod:12,iso:400},night:{t:12.6,tod:22,iso:3200}}};
+}
+
+
+/* ---------- model: the horned lizard (Canyon road) ---------- */
+// A desert horned lizard on its rock, under the rules of MODELS.md. One flat, round body from the vent to the blunt
+// snout, with a lower jaw that opens; a crown of horns at the back of the head (two at the top, three down each side)
+// and a small one over each eye; pointed scales on the back and one row of fringe scales along each side; short legs
+// that sprawl, with thin toes; a short tail, broad and flat at its base. It faces +x with its feet on y 0, in metres:
+// 5.6 cm from the snout to the vent, 3 cm of tail. Bones: 0 body, 1 head, 2 lower jaw (it turns about the mouth's
+// corner), 3-4 right front leg (upper arm, forearm and hand), 5-6 left front leg, 7-8 right hind leg (thigh, shank and
+// foot), 9-10 left hind leg, 11-12 tail (base, tip), 13 eyes (they follow the head; a bone of their own lets the
+// proportion tool find them), 14 horns (they follow the head, so the seat check can find their bases).
+// Behaviour: by day it basks on its rock (opts.path, first point). Now and then it turns its head, does two push-ups,
+// or opens its mouth for a few seconds with its head raised a little; on a 23 s cycle it steps a little to one side,
+// then to the other, and back, turning as it goes (opts.steps). After sunset it walks to the rock's edge, climbs down
+// its face head first and creeps into the hollow under it (the rest of opts.path), where it sleeps, its legs folded
+// back along its sides and its tail curled a little.
+{
+ // The skeleton in the rest pose (basking, level): each bone's joint in the model's frame. The bones turn there.
+ const J=[[0,0,0],[.02,.0062,0],[.0233,.0056,0],[.0115,.0041,.005],[.0097,.0038,.0124],[.0115,.0041,-.005],[.0097,.0038,-.0124],
+   [-.015,.0041,.0045],[-.0135,.0039,.0135],[-.015,.0041,-.0045],[-.0135,.0039,-.0135],[-.0236,.0036,0],[-.037,.0024,0],[.02,.0062,0],[.02,.0062,0]],
+  // each bone's parent
+  P=[-1,0,1,0,3,0,5,0,7,0,9,0,11,1,1],
+  // a stride (m)
+  STRIDE=.011,
+  R=J.map(p=>new T.Matrix4().makeTranslation(...p)),Tm=new T.Matrix4(),Rm=new T.Matrix4(),E=new T.Euler(),B0=new T.Matrix4();
+ // M[b] = M[parent] · (the joint, relative to the parent's) · the turn rx, ry, rz (Euler XYZ)
+ const bone=(M,b,rx=0,ry=0,rz=0)=>{const p=P[b],q=J[b],o=p<0?[0,0,0]:J[p];
+  Tm.makeTranslation(q[0]-o[0],q[1]-o[1],q[2]-o[2]);Rm.makeRotationFromEuler(E.set(rx,ry,rz));
+  return M[b].copy(p<0?B0:M[p]).multiply(Tm).multiply(Rm);};
+ // the day's steps (opts.steps, each {s: its start in the opts.cycle s cycle, x, z: the offset (m), r: the turn (rad),
+ // y: how much higher the rock is there (m), n: the strides it takes}), each opts.step s long
+ const ds={},step=(t,op)=>{const D=op.steps,DC=op.cycle,v=((t%DC)+DC)%DC;let k=D.length-1,f=1;
+  for(let i=0;i<D.length;i++)if(v>=D[i].s){k=i;f=ease(kitRamp(v,D[i].s,D[i].s+op.step));}
+  const a=D[(k+D.length-1)%D.length],b=D[k];
+  for(const q of'xyzr')ds[q]=lerp(a[q],b[q],f);ds.go=f*b.n*Math.PI*2;ds.m=kitArc(f);return ds;};
+ // Poses the lizard for world time t and the light (sleep) into o.
+ const anim=(t,sleep,o,op)=>{
+  const M=o.M,K=op.path,u=sm((sleep-.03)/.25),w=1-u; // u: how far it is on its way to bed
+  let i=0;while(i<K.length-2&&u>K[i+1][0])i++;
+  const a=K[i],b=K[i+1],f=ease(clamp((u-a[0])/(b[0]-a[0]),0,1)),d=step(t,op),len=j=>Math.hypot(K[j][1]-K[j-1][1],K[j][2]-K[j-1][2],K[j][3]-K[j-1][3]);
+  let walked=0;for(let j=1;j<=i;j++)walked+=len(j);walked+=len(i+1)*f;
+  const go=walked/STRIDE*Math.PI*2+d.go,m=Math.max(sm(Math.min(u,1-u)*12),w*d.m);
+  Object.assign(o.root,{x:lerp(a[1],b[1],f)+w*d.x,y:lerp(a[2],b[2],f)+w*d.y,z:lerp(a[3],b[3],f)+w*d.z,ry:lerp(a[4],b[4],f)+w*d.r});
+  // by day: head turns, push-ups, and now and then the mouth open for a few seconds, the head raised a little
+  const c=((t%13)+13)%13,c2=((t%17)+17)%17,c3=((t%21)+21)%21,pu=w*(kitArc(kitRamp(c2,11,11.45))+kitArc(kitRamp(c2,11.6,12.05))),
+   gape=w*ease(kitRamp(c3,6,6.35))*(1-ease(kitRamp(c3,9.2,9.6))),
+   hy=w*(.5*ease(kitRamp(c,1.5,1.9))-.85*ease(kitRamp(c,4.6,5.1))+.35*ease(kitRamp(c,8,8.4)))+.25*u,
+   hp=w*(-.08*kitArc(kitRamp(c,4.6,7)))-.12*gape+.14*u;
+  // the body: tilted nose down on the rock's face (the path's tilt), the front lifted about the hips in a push-up;
+  // it breathes, faster by day, and lies flat at night
+  B0.makeRotationZ(-lerp(a[5],b[5],f)).multiply(Tm.makeTranslation(J[7][0],0,0)).multiply(Rm.makeRotationZ(.16*pu)).multiply(Tm.makeTranslation(-J[7][0],0,0));
+  M[0].copy(B0).multiply(Tm.makeScale(1,1+.03*Math.sin(t*(w?2.4:1.2)),1)).premultiply(Rm.makeTranslation(0,-.0005*u,0)); // asleep, its belly on the ground
+  bone(M,1,.06*w*Math.sin(t*.7),hy,-hp);bone(M,2,0,0,-.28*gape);M[13].copy(M[1]);M[14].copy(M[1]);
+  // the legs: diagonal pairs swing together as it walks; at night they lie back along the sides
+  for(let k=0;k<4;k++){const s=k%2?-1:1,fr=k<2,ph=go+(k==0||k==3?0:Math.PI),up=Math.max(0,Math.cos(ph)),
+    sw=.45*m*Math.sin(ph)-u*(fr?.6:.9),lf=.4*m*up-(fr?.55*pu:0)-.08*u,b=3+2*k;
+   bone(M,b,-s*lf,s*sw,0);bone(M,b+1,-s*.5*m*up,0,0);}
+  bone(M,11,0,.12*m*Math.sin(go)+.25*u,0);bone(M,12,0,.12*m*Math.sin(go-.8)+.3*u,0);};
+ // the colours (the references: refs/lizard/)
+ const C={sand:[0xbfa47c,0xb89e76,0xc4aa84],stripe:0xd4c4a0,dark:[0x6a5240,0x725944],neck:0x4a382a,rust:0xb88a64,
+   side:0xc8b08c,belly:0xe8dfcb,head:[0xc4a882,0xbca07a],cheek:0xb09474,chin:0xe3d8c2,mouth:0x6e4c44,
+   horn:0xc9a47e,tailBand:0xab9478,hornTip:0xf0e8d8,tub:0xe2d6bc,fringe:0xdccfb4,leg:[0xc3ac8b,0xbaa281],legBand:0x8a705a,toe:0xa99272,
+   iris:0x7a5230,rim:0xe2d6bc,brow:0xc8b08c,snout:0xc4a07a};
+ const pick=(a,m,k)=>Array.isArray(a)?a[Math.floor(hash3(m.x*5e3,m.y*5e3,m.z*5e3+k)*a.length)]:a;
+ // the body's rows: [x, the spine's height, half width, height above the spine, depth below it]. From above it is
+ // nearly round, widest a little behind its middle; from the side a round dome over a flat belly, highest at the middle. The last row, the
+ // neck halfway to the head, follows the body and the head half and half.
+ const BS=[[-.025,.0034,.003,.002,.0016],[-.0232,.0038,.0044,.0032,.0024],[-.0195,.0042,.0064,.0048,.003],[-.015,.0044,.0094,.0062,.0035],
+  [-.0105,.0046,.012,.0072,.0038],[-.0055,.0046,.0138,.008,.0039],[-.0005,.0046,.0141,.0083,.0039],[.0045,.0046,.0132,.0077,.0038],
+  [.009,.0047,.011,.0067,.0036],[.0125,.005,.0086,.006,.0034],[.0165,.0054,.005,.0058,.0034],[.0185,.0056,.0049,.0057,.0034]],
+  // the head's rows, the same way, along the mouth's line, which is nearly level (a ring stands at right angles to
+  // its line, so a sloping line would lean the rings): broad behind the eyes and short; in front of the eyes the
+  // top stays high nearly to the tip and then drops steeply to a short, deep, blunt snout
+  HS=[[.0203,.0058,.0051,.0061,.0032],[.0222,.0057,.0055,.0064,.0031],[.0244,.0056,.0054,.0062,.0031],[.0262,.0054,.0045,.0047,.0025],
+   [.0278,.0051,.0042,.003,.002],[.0291,.0049,.0036,.0019,.0016],[.0297,.0048,.0024,.0011,.0011]],
+  EYE=2, // the head's row at the eye, where the brow stands out over it
+  CORNER=.0233, // the mouth's corner, under the back of the eye
+  // a half ring: the body's has three strips across the back on each side (the middle, the blotches, the upper side)
+  // and its widest point at the side; the head's arches over the crown, with a ridge from the brow to the snout
+  // (further out at the eye), and has two points at the side, the upper and the lower lip, so the mouth is a thin dark
+  // line that opens when the jaw turns down
+  ring=(w,ht,hb,hd,br)=>hd?[[0,ht],[(br?.72:.56)*w,.9*ht],[.9*w,.45*ht],[w,-.04*ht],[.96*w,-.04*ht-.0004],[0,-hb]]:[[0,ht],[.32*w,.97*ht],[.74*w,.76*ht],[w,0],[.75*w,-.72*hb],[0,-hb]],
+  // the back's height at (x, z), from the rows: for the scales that stand on it
+  row=x=>{let i=0;while(i<BS.length-2&&x>BS[i+1][0])i++;const a=BS[i],b=BS[i+1],f=clamp((x-a[0])/(b[0]-a[0]),0,1);return a.map((v,j)=>lerp(v,b[j],f));},
+  topY=(x,z)=>{const[,y,w,ht]=row(x),q=Math.min(1,Math.abs(z)/w),F=[[0,1],[.32,.97],[.74,.76],[1,0]];let j=0;while(j<2&&q>F[j+1][0])j++;
+   return y+ht*lerp(F[j][1],F[j+1][1],(q-F[j][0])/(F[j+1][0]-F[j][0]));};
+ // the back's pattern: the largest and darkest marks, a near black blotch on each side of the neck; then three pairs
+ // of smaller brown blotches down the back, beside a pale middle line; patches of rust on the upper sides, and the
+ // flanks pale. Each face takes the colour of its own middle, and the blotches' edges
+ // wobble, so their borders wander from face to face. The blotches' middles lie on the rings, so each one takes parts
+ // of the faces on both sides of a ring and is not one square.
+ const BL=[[.0145,.0054,.0033,.0036,1],[.0045,.0058,.0026,.0029,0],[-.0055,.006,.0026,.003,0],[-.015,.0052,.0022,.0026,0]],
+  wob=m=>.28*Math.sin(m.x*1300+m.z*900)+.16*Math.sin(m.z*2100-m.x*600);
+ const make=lv=>{
+  const st=[...BS.map(([x,y,w,ht,hb],i)=>({p:V(x,y,0),ring:ring(w,ht,hb,false),bone:i==BS.length-1?[0,1,.5]:0})),
+   ...HS.map(([x,y,w,ht,hb],i)=>({p:V(x,y,0),ring:ring(w,ht,hb,true,i==EYE),bone:1}))],NH=BS.length;
+  const bodyCol=(m,n,k,i)=>{
+   if(k>=NH||k==st.length-1){ // the head, and the snout's cap
+    if((i==3||i==6)&&m.x>CORNER)return C.mouth;                // the line of the mouth
+    if(n.y<-.3)return C.chin;                                   // the throat and the chin
+    if(m.x>.0212&&m.x<CORNER&&Math.abs(n.z)>.5&&m.y<.0066)return pick(C.dark,m,3); // a dark patch behind the eye
+    if(n.x>.45)return C.snout;                                  // the snout's front, warm like the rest of the head
+    return Math.abs(n.z)>.6?C.cheek:pick(C.head,m,2);}
+   if(n.y<-.45)return C.belly;
+   if(n.y<.05)return C.side;
+   const z=Math.abs(m.z),e0=wob(m);
+   const[,,w]=row(m.x);
+   if(z<.78*w)for(const[bx,bz,rx,rz,nk]of BL){const e=Math.hypot((m.x-bx)/rx,(z-bz)/rz)+e0;if(e<1)return nk?C.neck:pick(C.dark,m,1);}
+   if(z<.0011&&m.x<.013)return C.stripe;
+   return z>.6*w&&z<.85*w&&e0>.12?C.rust:pick(C.sand,m,4);};
+  const[bskin,body]=kitBody(st,lv,bodyCol,lv==='mid'?.1:.06,31),bp=body.attributes.position.array;
+  // the lower jaw: the head's points below the lips, in front of the mouth's corner, follow bone 2
+  const jaw=V(),skin=i=>{jaw.fromArray(bp,3*i);const r=row(jaw.x);
+   if(jaw.x>CORNER-.0002&&bskin(i)[0]===1){let k=0;while(k<HS.length-2&&jaw.x>HS[k+1][0])k++;const a=HS[k],b=HS[k+1],f=clamp((jaw.x-a[0])/(b[0]-a[0]),0,1),
+     yc=lerp(a[1],b[1],f),ht=lerp(a[3],b[3],f);if(jaw.y<yc-.04*ht-.0002)return[2,2,1];}
+   return bskin(i);};
+  const parts=[[skin,body]],I=new T.Matrix4(),one=c=>()=>c;
+  // a scale or a horn: a cone from base a to tip b, two-toned when it has a pale tip
+  const cone=(bn,a,b,r,c,tip,n=3)=>{if(tip){const mid=a.clone().lerp(b,.55);parts.push([bn,kitPaint(kitRod(a,mid,r,r*.5,n,true),one(c),.08),I,true],[bn,kitPaint(kitRod(mid,b,r*.5,0,n,true),one(tip),.06),I,true]);}
+   else parts.push([bn,kitPaint(kitRod(a,b,r,0,n,true),one(c),.1),I,true]);};
+  const dir=(x,y,z,l)=>V(x,y,z).normalize().multiplyScalar(l),w0=x=>row(x)[2];
+  for(const s of[1,-1]){
+   // the fringe: one row of pale pointed scales along each side, pointing out and a little back
+   for(let x=-.019;x<.012;x+=.0026){const[,y,w]=row(x),b=V(x,y+.0001,s*(w-.0003)),k=(.8+.4*w/.0141)*(.85+.3*hash3(x*1e4,s,3));cone(0,b,b.clone().add(dir(-.3,-.12,s,.0022*k)),.0007*k,C.fringe);}
+   // short, pointed, pale tubercles scattered over the back, in four loose rows on each side
+   [.2,.42,.62,.8].forEach((q,r)=>{for(let x=-.0175+.0011*r;x<.0105;x+=.0036){const h=hash3(x*1e4,r,s),xx=x+.0009*(h-.5),z=s*w0(xx)*(q+.12*(hash3(x*1e4,r+3,s)-.5)),b=V(xx,topY(xx,z)-.0003,z);
+    cone(0,b,b.clone().add(dir(-.4,1,s*.3*q,.00065+.0003*h)),.00072,C.tub,null,4);}});
+   // the horns, thick at the base, rust below and pale at the tip, fanning out behind the head: two on the back of
+   // the head, pointing back and a little up; a big one at each back corner of the head, between the eye's height and
+   // the mouth's, pointing back; two smaller ones in front of it, toward the eye; and a small one over each eye. Each
+   // base sinks into the head along the horn, so no edge of it stands out.
+   const H=[[[.0208,.0112,.0016],[-.8,.42,.42],.0046,.0018],[[.0207,.0077,.0048],[-.9,.15,.4],.004,.0016],[[.0219,.0073,.005],[-.75,.05,.66],.0029,.0012],
+    [[.0231,.007,.005],[-.55,0,.83],.002,.0009],[[.0238,.01,.003],[-.3,.85,.45],.0014,.0006]];
+   for(const[[x,y,z],[dx,dy,dz],l,r]of H){const d=dir(dx,dy,s*dz,1),b=V(x,y,s*z);cone(14,b.clone().addScaledVector(d,-1.5*r),b.clone().addScaledVector(d,l),r,C.horn,C.hornTip,5);}
+   // pointed scales along the lower jaw's lower edge, pointing out and down, so they make its outline jagged
+   for(const x of[.0238,.0252,.0266]){let k=0;while(k<HS.length-2&&x>HS[k+1][0])k++;const a=HS[k],c=HS[k+1],f=(x-a[0])/(c[0]-a[0]),w=lerp(a[2],c[2],f),y=lerp(a[1],c[1],f),hb=lerp(a[4],c[4],f);
+    const q=.6,ht=lerp(a[3],c[3],f),b=V(x,y-hb+q/.96*(hb-.04*ht-.0004)+.0001,s*q*w); // on the jaw's underside, a little inside it
+    cone(2,b,b.clone().add(dir(-.45,-.6,s*.65,.0011)),.0004,C.chin);}
+   // the tail's side scales
+   for(const[x,z]of[[-.027,.0038],[-.0325,.0029],[-.038,.0021]]){const b=V(x,.0031,s*z);cone(x<-.035?12:11,b,b.clone().add(dir(-.4,.1,s,.0015)),.00045,C.fringe);}}
+  // the legs: short and stout, the upper arm and the thigh out to the side in the flank's colour, the forearm and
+  // the shank down, banded. Each tube's corners are set from the axis its joint bends about, so it does not twist.
+  const legCol=(m,n,k)=>n.y<-.5?C.belly:k<=1?C.side:k%3==1?C.legBand:pick(C.leg,m,6);
+  for(const s of[1,-1]){const at=(b,x,y,z)=>V(x,y,s*z);
+   const fb=s>0?3:5,hand=at(0,.0141,.0007,.0147);
+   parts.push(kitChain([{p:at(0,.0115,.0041,.005),r:.0019,bone:fb},{p:at(0,.0097,.0038,.0124),r:.0018,bone:fb+1},{p:at(0,.0127,.0012,.014),r:.0018,bone:fb+1},{p:hand,r:.0013,bone:fb+1}],lv,legCol,{from:0,side:V(1,0,0)},.06,40+s));
+   const hb=s>0?7:9,foot=at(0,-.0202,.0007,.0172);
+   parts.push(kitChain([{p:at(0,-.015,.0041,.0045),r:.0021,bone:hb},{p:at(0,-.0135,.0039,.0135),r:.002,bone:hb+1},{p:at(0,-.0182,.0015,.016),r:.0019,bone:hb+1},{p:foot,r:.0014,bone:hb+1}],lv,legCol,{from:0,side:V(.45,-.9,0).normalize()},.06,42+s));
+   // the toes: long and spread; the hind foot's fourth toe is the longest
+   const toes=(f,b,A,L)=>A.forEach((a,j)=>{const d=V(Math.cos(a),0,s*Math.sin(a)),e=f.clone().addScaledVector(d,.0004);e.y=.0005;
+    parts.push([b,kitPaint(kitRod(e,f.clone().addScaledVector(d,L[j]).setY(.0002),.0005,.0002,3,true),one(C.toe),.1),I,true]);});
+   toes(hand,fb+1,[-.15,.25,.6,.95,1.4],[.0018,.0032,.004,.0036,.0022]);toes(foot,hb+1,[1.15,1.5,1.85,2.15,2.5],[.0032,.0024,.0036,.0058,.0048]);}
+  // the tail: broad and flat where it leaves the body, tapering to a thin tip, with faint bands above, pale below
+  parts.push(kitChain([{p:V(-.0236,.0036,0),r:[.0054,.0026],bone:11},{p:V(-.03,.003,0),r:[.0036,.002],bone:11},{p:V(-.037,.0024,0),r:[.0019,.0014],bone:12},
+   {p:V(-.044,.002,0),r:[.0012,.001],bone:12},{p:V(-.05,.0017,0),r:[.0008,.0007],bone:12},{p:V(-.0555,.0015,0),r:.0003,bone:12}],lv,
+   (m,n,k)=>n.y<-.4?C.belly:k%2?C.tailBand:pick(C.sand,m,7),{from:0},.06,45));
+  // the eyes: almond-shaped, a bronze iris in a pale lid ring, under the brow's shelf, on the head's sides a little
+  // above its middle. Each lies flat where a ray from
+  // inside the head leaves it, so no edge stands out of the head.
+  const ray=new T.Ray(),tri=[V(),V(),V()],hit=V(),best=V(),fn=V(),e1=V(),e2=V();
+  for(const s of[1,-1]){ray.set(V(.0244,.0075,0),V(.05,.3,s).normalize());let far=-1;
+   for(let i=0;i<bp.length;i+=9){for(let q=0;q<3;q++)tri[q].fromArray(bp,i+3*q);
+    if(ray.intersectTriangle(tri[0],tri[1],tri[2],false,hit)){const d=hit.distanceTo(ray.origin);
+     if(d>far){far=d;best.copy(hit);fn.crossVectors(e1.subVectors(tri[1],tri[0]),e2.subVectors(tri[2],tri[0])).normalize();if(fn.dot(ray.direction)<0)fn.negate();}}}
+   const n=fn.clone(),x=V(1,0,0).addScaledVector(n,-n.x).normalize().multiplyScalar(s),y=V().crossVectors(n,x),
+    mm=new T.Matrix4().makeBasis(x,y,n).setPosition(best.addScaledVector(n,.00005));
+   parts.push([13,kitEye({r:.0015,h:.5,iris:C.iris,pupil:'round',pr:.5,rim:C.rim,rw:.3,brow:C.brow},lv),mm,true]);
+   // the brow: a heavy shelf over the eye, from in front of it to a small spine behind it; its front sinks into
+   // the head
+   const fw=V(1,0,0).addScaledVector(n,-n.x).normalize(),up=V().crossVectors(n,fw).multiplyScalar(s);
+   cone(1,best.clone().addScaledVector(fw,.0019).addScaledVector(up,.0008).addScaledVector(n,-.0003),
+    best.clone().addScaledVector(fw,-.0019).addScaledVector(up,.0012).addScaledVector(n,.0002),.00075,C.brow);}
+  return{parts,rest:R,sphere:new T.Sphere(V(-.01,.005,0),.06)};};
+ MODELS.lizard={id:'lizard',name:'Horned lizard',world:'canyon',kind:'lizard',
+  state:'approved',level:'low',replaces:null,
+  len:.056,
+  prop:{tail:[.55,'top-1'],bodyW:[.58,'top-1 .57, top-2 .57 (with the fringe)'],head:[.18,'top-1'],headW:[.19,'top-1'],hornW:[.27,'top-1'],hornBack:[.22,'top-1'],
+   skull:[1.4,'side-2 1.5, head-1 1.3'],eyeH:[.7,'side-1 (lying flat)']},
+  // the snout and the vent; the tail's tip; the fringe's and the head's sides; the head's back; the side horns'
+  // tips and the top horns' tips behind the head; the eye's middle, the back's top and the feet
+  marks:{snout:{bones:[1],dir:[1,0,0]},vent:{bones:[0],dir:[-1,0,0]},tailTip:{bones:[12],dir:[-1,0,0]},headBack:{bones:[1],dir:[-1,0,0]},
+   fringeR:{bones:[0],dir:[0,0,1]},fringeL:{bones:[0],dir:[0,0,-1]},cheekR:{bones:[1],dir:[0,0,1]},cheekL:{bones:[1],dir:[0,0,-1]},
+   hornR:{bones:[14],dir:[0,0,1]},hornL:{bones:[14],dir:[0,0,-1]},hornEnd:{bones:[14],dir:[-1,0,0]},
+   eyeC:{bones:[13],mid:true},backTop:{bones:[0],dir:[0,1,0]},foot:{bones:[8,10],dir:[0,-1,0]}},
+  // the head's depth at the eye and the muzzle's halfway to the snout's tip, at right angles to the mouth's line;
+  // the back's height
+  spans:{skullD:{cut:{bone:1,bones:[1,2],at:['eyeC','eyeC',0],n:'x',w:'y'}},muzzleD:{cut:{bone:1,bones:[1,2],at:['eyeC','snout',.5],n:'x',w:'y'}},
+   backH:['backTop','foot','y']},
+  ratios:{len:['snout','vent','x'],tail:['vent','tailTip','x'],bodyW:['fringeR','fringeL','z'],head:['snout','headBack','x'],headW:['cheekR','cheekL','z'],
+   hornW:['hornR','hornL','z'],hornBack:['snout','hornEnd','x'],skull:{of:'skullD',per:'muzzleD'},eyeH:['eyeC','foot','y','backH']},
+  // the horns stand on the head with their bases inside it in every pose (the head is open behind and below,
+  // so the body and the jaw close it for the check)
+  seats:[{bones:[14],on:[0,1,2],base:.0004}],
+  blind:['horned lizard','horny toad','desert horned lizard','phrynosoma'],
+  refs:{side:'side-3.jpg',head:['head-1.jpg','side-1.jpg']},
+  // its way to bed, as the world gives it ([progress, x, y, z, heading, tilt nose down]); here a rock 6 cm tall, and
+  // it basks facing +x, so the sheet's views show it from its own sides
+  opts:{y0:-.06,cycle:23,step:.9,path:[[0,0,0,0,0,0],[.3,-.012,0,.056,-1.571,0],[.55,-.012,-.02,.08,-1.571,1.45],[.78,-.02,-.06,.086,-3.142,0],[1,-.026,-.06,.045,-3.142,0]],
+   steps:[{s:2,x:.0095,y:0,z:-.0055,r:.32,n:2},{s:10,x:-.0078,y:0,z:.0045,r:-.28,n:4},{s:17,x:0,y:0,z:0,r:0,n:3}]},
+  points:{aim:[1,.0044,.0035,0]}, // on the head, between the eyes
+  head:[1,2,13,14],
+  make,anim,
+  stand:{t:0,sleep:0},
+  poses:[{name:'basking',t:0,sleep:0,view:'q34'},{name:'basking',t:0,sleep:0,view:'front'},{name:'head turned',t:4.8,sleep:0,view:'above'},
+   {name:'push-up',t:11.2,sleep:0},{name:'mouth open',t:7,sleep:0,view:'q34'},{name:'stepping',t:2.45,sleep:0,view:'above'},
+   {name:'to the edge',t:2,sleep:.12,view:'q34'},{name:'climbing down',t:2,sleep:.165},{name:'asleep',t:2,sleep:1,view:'above'}],
+  shot:{subj:'lizard',lens:'macro',fl:100,ap:8,day:{t:0,tod:12,iso:200},night:{t:2,tod:22,iso:3200}}};
+}
+
+
+/* ---------- model: the scorpion (Canyon road) ---------- */
+// An Arizona bark scorpion on its rock, under the rules of MODELS.md: a slim, amber male. One flat body of eight plates
+// (the carapace, then seven back plates, each with its back edge over the front of the next: short at the front,
+// longer toward the back, the last a long wedge that narrows to the tail); a long tail of five
+// segments, each longer than the one before, and the sting; long, thin claws (pedipalps) held forward; eight thin legs
+// whose knees stand above the back, each ending in a short foot that rests on the ground. It faces +x with its feet on y 0, in metres: 2.5 cm of body, 3.35 cm of tail and
+// 0.55 cm of sting. Bones: 0 the back plates, 1 the carapace (it follows 0), 2-6 tail segments I to V, 7 the sting,
+// 8-11 the right claw (femur, patella, the hand with the fixed finger, the movable finger), 12-15 the left claw,
+// 16-23 the right legs I to IV (upper, lower), 24-31 the left legs, 32 the mouth's pincers (chelicerae), 33 the eyes
+// (both follow the carapace). A rigid part's bone runs along its +y from its joint, so the seat check finds its base
+// there; the left claw's bones are the right's in a mirror, so one turn moves both claws the same way.
+// Behaviour: it waits, then walks a share of a loop round the rock's top (an ellipse round
+// (0, opts.cz), its height opts.ty(x, z)); by day a third of the loop in each 9 s, after 6 s of waiting, round a small
+// loop; at night it hunts, round a bigger loop, half of it in each 9 s, after 2 s of waiting. Its place is a function
+// of t alone, at an even speed. Its tail is held up over its back; while it waits, the tail sways a little and the
+// claws open now and then; as it walks, the tail swings from side to side and the legs step in two sets of four.
+{
+ const Y=V(0,1,0),I=new T.Matrix4(),Rm=new T.Matrix4(),Tm=new T.Matrix4(),one=c=>()=>c;
+ // a frame at o whose y runs along y, with x as near to up as it can be, and z = x × y
+ const fr=(o,y,up=Y)=>{y=y.clone().normalize();const x=up.clone().addScaledVector(y,-up.dot(y)).normalize();return{o:o.clone(),x,y,z:V().crossVectors(x,y)};},
+  // the same frame in the mirror (z to -z): the left side's
+  mir=F=>{const m=v=>V(v.x,v.y,-v.z);return{o:m(F.o),x:m(F.x),y:m(F.y),z:m(F.z)};},
+  mat=F=>new T.Matrix4().makeBasis(F.x,F.y,F.z).setPosition(F.o),
+  // a ring of n corners round the frame's y, u along it: w across (z) and h up (x), its middle moved dx along x and
+  // dz along z; a flat top and bottom
+  ring=(F,u,w,h,dx=0,dz=0,n=8)=>{const c=F.o.clone().addScaledVector(F.y,u).addScaledVector(F.x,dx).addScaledVector(F.z,dz);
+   return Array.from({length:n},(_,i)=>{const q=2*Math.PI*(i+.5)/n;return c.clone().addScaledVector(F.z,Math.cos(q)*w).addScaledVector(F.x,Math.sin(q)*h);});};
+ // the body's height and its plates from the back: [x of the back edge, x of the front edge]; the last is the carapace
+ const YS=.0027,PL=[[-.0125,-.0071],[-.0071,-.004],[-.004,-.0012],[-.0012,.0011],[.0011,.0029],[.0029,.0041],[.0041,.0053],[.0053,.0125]],
+  // along the back plates: [x, half width, height above YS, depth below it]. From above they make an oval, widest at
+  // the middle plates and narrow where the tail leaves; from the side they are deeper than the tail.
+  W=[[-.0125,.0016,.0009,.0008],[-.0098,.0024,.0011,.0009],[-.0071,.0033,.0014,.0012],[-.004,.0041,.0016,.0013],[-.0005,.0041,.0016,.0013],
+   [.0029,.0038,.0015,.0012],[.0053,.0033,.0014,.0011]],
+  // the carapace, the same way: narrower than the plates behind it, longer than it is wide, narrowing to its front
+  CW=[[.00535,.0029,.0013,.001],[.0075,.0028,.0013,.001],[.01,.0025,.0012,.00095],[.0118,.0021,.001,.0008],[.0127,.0019,.0009,.0007]],
+  tat=(A,x)=>{let i=0;while(i<A.length-2&&x>A[i+1][0])i++;const a=A[i],b=A[i+1],f=clamp((x-a[0])/(b[0]-a[0]),0,1);return a.map((v,j)=>lerp(v,b[j],f));},
+  // the tail's segments I to V, and the sting: lengths; half widths and heights
+  SL=[.0052,.0054,.0068,.0077,.0084],SW=[.0016,.0015,.0014,.00132,.00122],SH=[.0012,.00115,.0011,.00108,.00105],TL=.0055,
+  // the tail held up over the back: each joint's turn from the one before (rad), I to V and the sting
+  CURL=[.55,.55,.6,.6,.6,.7],
+  // the right claw: the joints of the femur (under the carapace's front edge), the patella and the hand; the hand's
+  // axis, and how far along it the movable finger's joint is; the claw's length (the hand and the fingers)
+  P0=V(.0102,.0027,.0014),P1=V(.0117,.0047,.0082),P2=V(.0168,.0042,.0127),CD=V(.93,-.1,-.35).normalize(),HL=.0042,CL=.0113,
+  // the right legs I to IV: the hip (inside the body), the knee and the foot's tip, at rest; a stride (m)
+  LA=[[.0088,.0022,.0022],[.0062,.0022,.0024],[.0036,.0022,.0024],[.0012,.0022,.0022]].map(p=>V(...p)),
+  LK=[[.0114,.005,.0064],[.0078,.0053,.0072],[.0032,.0053,.0076],[-.0008,.0051,.007]].map(p=>V(...p)),
+  LF=[[.0162,0,.0098],[.0104,0,.0118],[.0004,0,.0121],[-.0086,0,.0108]].map(p=>V(...p)),STRIDE=.008;
+ // the frames of the rigid bones at rest (the tail laid straight back), and each bone's parent
+ const F=[],P=[];
+ F[0]=fr(V(0,YS,0),Y,V(1,0,0));F[1]=F[0];P[0]=-1;P[1]=0;
+ {let o=V(-.012,YS+.0002,0);for(let i=0;i<5;i++){F[2+i]=fr(o,V(-1,0,0));P[2+i]=i?1+i:0;o=o.clone().add(V(-SL[i],0,0));}F[7]=fr(o,V(-1,0,0));P[7]=6;}
+ {const R=[fr(P0,V().subVectors(P1,P0)),fr(P1,V().subVectors(P2,P1)),fr(P2,CD)];R.push(fr(P2.clone().addScaledVector(CD,HL).addScaledVector(R[2].z,-.00024),CD));
+  R.forEach((f,i)=>{F[8+i]=f;F[12+i]=mir(f);P[8+i]=i?7+i:1;P[12+i]=i?11+i:1;});}
+ F[32]=fr(V(.0118,YS+.0001,0),V(1,0,0));P[32]=1;F[33]=fr(V(.0085,YS+.0011,0),Y,V(1,0,0));P[33]=1;
+ // the legs at rest: each leg's two lengths and the side its knee bends to, the left legs in the mirror
+ const LEG=[];for(const s of[1,-1])for(let j=0;j<4;j++){const m=v=>V(v.x,v.y,s*v.z),a=m(LA[j]),k=m(LK[j]),f=m(LF[j]),d=V().subVectors(f,a).normalize(),
+   pole=V().subVectors(k,a).addScaledVector(d,-V().subVectors(k,a).dot(d)).normalize();
+  // the ankle: above the foot and in toward the hip, so the foot lies low along the ground
+  const h=V(a.x-f.x,0,a.z-f.z).normalize(),an=f.clone().addScaledVector(h,.0022).setY(.0015);
+  LEG.push({b:(s>0?16:24)+2*j,s,j,a,k,f,an,pole,l1:a.distanceTo(k),l2:k.distanceTo(f)});}
+ const R=Array.from({length:34},(_,b)=>F[b]?mat(F[b]):new T.Matrix4());
+ for(const L of LEG)kitReach(R[L.b],R[L.b+1],L.a,L.f,L.l1,L.l2,L.pole);
+ // each rigid bone's place in its parent's frame at rest
+ const REL=R.map((m,b)=>P[b]>=0?R[P[b]].clone().invert().multiply(m):m.clone());
+ // the loop: an ellipse a wide (x), b deep (z); tab holds its length at even angle steps, so angle(f) finds the angle
+ // at share f of the way round. The table is kept for the last a and b.
+ const tab=new Float32Array(97);let ka=NaN,kb=NaN,len=0;
+ const loop=(a,b)=>{if(a===ka&&b===kb)return;ka=a;kb=b;tab[0]=0;
+   for(let i=1;i<97;i++){const p=(i-.5)/96*Math.PI*2;tab[i]=tab[i-1]+Math.hypot(a*Math.cos(p),b*Math.sin(p))*Math.PI*2/96;}len=tab[96];},
+  angle=f=>{const d=(f-Math.floor(f))*len;let i=1;while(i<96&&tab[i]<d)i++;return(i-1+(d-tab[i-1])/(tab[i]-tab[i-1]))/96*Math.PI*2;};
+ const ft=V(),hp=V(),pl=V(),B=new T.Matrix4();
+ // Poses the scorpion for world time t and the light (sleep) into o.
+ const anim=(t,sleep,o,op)=>{
+  const M=o.M,a=lerp(.025,.09,sleep),b=lerp(.015,.03,sleep),ws=lerp(6,2,sleep),N=lerp(3,2,sleep);loop(a,b);
+  // a cycle of 9 s: it waits ws s, then walks a share of the loop (a third by day, half at night)
+  const k=Math.floor(t/9),c=t-9*k,u=ease(kitRamp(c,ws,9)),f=(k+u)/N,p=angle(f),mv=Math.sqrt(kitArc(u)),
+   x=a*Math.sin(p),z=op.cz-b*Math.cos(p),go=f*len/STRIDE*Math.PI*2,still=1-mv;
+  Object.assign(o.root,{x,y:op.ty(x,z),z,ry:Math.atan2(a*Math.cos(p),b*Math.sin(p))-Math.PI/2});
+  // the body bobs a little as it walks (B: its move from its place at rest)
+  B.makeTranslation(0,.00015*mv*Math.abs(Math.sin(go)),0);M[0].multiplyMatrices(B,R[0]);M[1].copy(M[0]);M[32].copy(M[1]).multiply(REL[32]);M[33].copy(M[1]).multiply(REL[33]);
+  // the tail: held up over the back; it sways while it waits and swings from side to side as it walks
+  for(let i=0;i<6;i++){const bn=2+i;
+   Rm.makeRotationZ(-CURL[i]-.05*Math.sin(t*.8+i*.6)*still).multiply(Tm.makeRotationX(i?0:.08*mv*Math.sin(go)+.06*still*Math.sin(t*.45)));
+   M[bn].copy(M[P[bn]]).multiply(REL[bn]).multiply(Rm);}
+  // the claws: they sway a little; while it waits, the movable fingers open now and then
+  const sw=.05*Math.sin(t*.6)+.05*mv*Math.sin(go),open=.04+.3*still*kitArc(kitRamp(c,1.2,4.8));
+  for(const o8 of[8,12]){const s=o8==8?1:-1;
+   M[o8].copy(M[1]).multiply(REL[o8]).multiply(Rm.makeRotationX(s*sw));
+   M[o8+1].copy(M[o8]).multiply(REL[o8+1]).multiply(Rm.makeRotationX(-.6*s*sw));
+   M[o8+2].copy(M[o8+1]).multiply(REL[o8+2]);
+   M[o8+3].copy(M[o8+2]).multiply(REL[o8+3]).multiply(Rm.makeRotationX(-open));}
+  // the legs step in two sets of four, each side's first and third with the other side's second and fourth: a foot
+  // moves back along the ground at the body's speed, then lifts and swings forward
+  for(const L of LEG){const ph=go+((L.j%2===0)===(L.s>0)?0:Math.PI);
+   ft.copy(L.f);ft.x+=STRIDE/4*mv*Math.sin(ph);ft.y+=.0016*mv*Math.max(0,Math.cos(ph));
+   hp.copy(L.a).applyMatrix4(B);pl.copy(L.pole);kitReach(M[L.b],M[L.b+1],hp,ft,L.l1,L.l2,pl);}};
+ // the colours (the references: refs/scorpion/): one amber-orange from the carapace to the sting and down the legs, the
+ // carapace a little browner and darker at its front edge, each back plate a little paler along its back edge, the last segment
+ // darker, the sting's barb and the fingers' tips near black; the legs' feet pale
+ const C={cara:[0xb47830,0xac722c],caraF:0x9a6428,ocular:0x3a2614,eye:0x120c08,eyeHi:0xd8d0c0,plate:[0xc47e2c,0xbc7828],plateB:0xc98838,edge:0x8a5a26,
+  side:0xe0bc80,under:0xdcbc84,tail:[0xc47e2c,0xbc7828],tail5:0xae6c2c,telson:0xb87634,acul:0x4a2a14,aculTip:0x1e120a,
+  palp:[0xc6842e,0xbe7e2a],hand:0xc07e30,finger:0x8a5a2c,fingerTip:0x3a2412,leg:[0xc88a3c,0xc08436],knee:0xb07434,foot:0xe8c88a,
+  chel:0xe0b060,chelTip:0x5a3418};
+ const pick=(a,m,k)=>Array.isArray(a)?a[Math.floor(hash3(m.x*5e3,m.y*5e3,m.z*5e3+k)*a.length)]:a;
+ const make=lv=>{
+  const parts=[],jit=lv==='mid'?.1:.06,lof=(b,rings,col,seed)=>parts.push([b,kitLoft(rings,col,jit,seed,lv),I,true]);
+  // the body: each back plate's front is lower and narrower than its back edge, and tucked under the plate in front
+  const hr=(w,ht,hb)=>[[0,ht],[.5*w,.96*ht],[.88*w,.62*ht],[w,0],[.85*w,-.62*hb],[0,-hb]],st=[],at=(x,s=1,sh=1)=>{const[,w,ht,hb]=tat(x>.0053?CW:W,x);return hr(w*s,ht*sh,hb*sh);};
+  st.push({p:V(-.0127,YS,0),ring:at(-.0125,.35,.5),bone:0});
+  for(let i=0;i<7;i++){const[xb,xf]=PL[i];st.push({p:V(xb+.00005,YS,0),ring:at(xb+.00005),bone:0},{p:V((xb+xf)/2,YS,0),ring:at((xb+xf)/2),bone:0},{p:V(xf-.0002,YS,0),ring:at(xf-.0002,.92,.78),bone:0});}
+  // the carapace, rounded down at its front edge in two steps, so its front is closed
+  for(const x of[.00535,.0075,.01,.0118])st.push({p:V(x,YS,0),ring:at(x),bone:1});
+  st.push({p:V(.0124,YS,0),ring:at(.0124,.85,.8),bone:1},{p:V(.0127,YS-.0001,0),ring:at(.0127,.55,.5),bone:1});
+  const NP=1+21;
+  const bodyCol=(m,n,k,i)=>{
+   if(n.y<-.5)return C.under;
+   if(k>=NP||k<0&&m.x>0)return m.x>.0118&&n.y>-.2?C.caraF:pick(C.cara,m,2); // the carapace, darker at its front edge
+   if(Math.abs(n.z)>.8&&n.y<.35)return C.side;          // the pale skin between the plates and the belly
+   const q=(k-1)%3;return k<1?C.edge:q==2?C.edge:q==0?C.plateB:pick(C.plate,m,3);};
+  const[bskin,body]=kitBody(st,lv,bodyCol,jit,61);parts.push([bskin,body]);
+  // the tail's segments: each one's narrow front sits in the end of the one before, which reaches a little past the
+  // joint, so a bent joint shows no gap; nearly square across, darker toward the sting, each with a dark narrow neck
+  // at its front, so the joints show
+  const SP=[[-.04,.4],[.04,.76],[.15,.97],[.5,1],[.88,.98],[1.05,.78]];
+  for(let i=0;i<5;i++){const Fi=F[2+i],c=i==4?C.tail5:null;
+   lof(2+i,SP.map(([u,s])=>ring(Fi,u*SL[i],s*SW[i],s*SH[i])),(k,e,m,n)=>k==0?C.edge:c||(n.x<-.5?C.under:pick(C.tail,m,10+i)),70+i);}
+  // the sting: a long bulb as wide as the last segment, then the barb, long, curved down and near black at its tip,
+  // with a small spine under its base
+  const TS=[[-.035,.00042,.00042,0],[.05,.001,.001,0],[.2,.00124,.00122,-.0001],[.38,.0012,.00118,-.00015],[.5,.00085,.00085,-.0001],
+   [.6,.00034,.00032,-.0002],[.76,.0002,.00019,-.0006],[.9,.00011,.0001,-.00125],[1,.00003,.00003,-.0019]];
+  lof(7,TS.map(([u,w,h,dx])=>ring(F[7],u*TL,w,h,dx)),k=>k>=6?C.aculTip:k>=4?C.acul:C.telson,77);
+  {const F7=F[7],b=F7.o.clone().addScaledVector(F7.y,.6*TL).addScaledVector(F7.x,-.0005);
+   parts.push([7,kitPaint(kitRod(b,b.clone().addScaledVector(F7.x,-.0004).addScaledVector(F7.y,.0002),.00012,0,4,true),one(C.acul),.06),I,true]);}
+  // the claws, built on the right and drawn again in the mirror: a femur out to the side and up, a stouter patella
+  // forward, and a long, slim claw: the hand narrows into the two fingers, which close together into one slim blade
+  // that darkens to its tip. The fixed finger is on the inside, the movable one on the outside.
+  for(const sd of[0,4]){const f8=F[8+sd],f9=F[9+sd],f10=F[10+sd],f11=F[11+sd],lf=P1.distanceTo(P0),lp=P2.distanceTo(P1);
+   lof(8+sd,[[-.0003,.0002,.0002],[.0005,.0006,.00055],[.0035,.00066,.0006],[lf-.0001,.00062,.00057],[lf+.0004,.0005,.00047]].map(([u,w,h])=>ring(f8,u,w,h)),(k,e,m)=>pick(C.palp,m,20),80+sd);
+   lof(9+sd,[[-.0002,.00022,.00022],[.0004,.00064,.00058],[.003,.00088,.0008],[lp-.0006,.00078,.0007],[lp,.00066,.0006],[lp+.0005,.0004,.00038]].map(([u,w,h])=>ring(f9,u,w,h)),(k,e,m)=>pick(C.palp,m,21),81+sd);
+   lof(10+sd,[[-.0002,.00026,.00024],[.0003,.0008,.0007],[.0016,.00112,.0014],[.0032,.00108,.0013],[HL+.0003,.00062,.0006,0,.0001]].map(([u,w,h,dx,dz])=>ring(f10,u,w,h,dx,dz)),one(C.hand),82+sd);
+   const fing=(F0,b,R0,seed)=>lof(b,R0.map(([u,w,dz])=>ring(F0,u,w,.9*w,0,dz,6)),(k,e,m)=>k>=3?C.fingerTip:C.finger,seed);
+   fing(f10,10+sd,[[HL-.0003,.00032,.00035],[.0052,.00036,.00026],[.0075,.00028,.00012],[.0098,.00016,0],[CL,.00005,-.0001]],83+sd);
+   fing(f11,11+sd,[[-.0002,.0002,0],[.0012,.00034,.00002],[.0034,.00026,.00012],[.0056,.00015,.00022],[CL-HL-.0001,.00005,.00032]],84+sd);}
+  // the mouth's pincers: two square blocks side by side, touching in the middle, pale with dark tips, out in front of
+  // the carapace's front edge
+  for(const s of[1,-1])lof(32,[[-.0004,.0004],[.0003,.00052],[.0011,.00046],[.0016,.00018]].map(([u,w])=>ring(F[32],u,w,.8*w,-.0002,s*.00048,4)),k=>k>=2?C.chelTip:C.chel,90+s);
+  // the eyes: a pair of black domes, each with a pale highlight, on a small dark mound in the carapace's middle
+  for(const s of[1,-1])lof(33,[[-.0002,.0006],[.00006,.0005],[.00016,.0004],[.00024,.00024],[.00028,.00007]].map(([u,r])=>ring(F[33],u,r,r,0,s*.00045,6)),(k,e)=>k==0?C.ocular:k==1&&e==1?C.eyeHi:C.eye,95+s);
+  // the small eyes: three at each front corner of the carapace, low on its side
+  for(const s of[1,-1])for(let j=0;j<3;j++){const x=.0119+.0002*j,[,w,ht]=tat(CW,x),o=V(x,YS+.5*ht,s*.9*w),F0=fr(o,V(.3,.55,s)),r=.00013;
+   lof(1,[[-.0002,r],[.00004,.8*r],[.00012,.3*r]].map(([u,q])=>ring(F0,u,q,q,0,0,5)),()=>C.eye,97+3*s+j);}
+  // the legs: out and up to a knee above the back, thick at the hip and thinner to the foot, down to the ankle, and
+  // then a pale foot low along the ground to a fine tip
+  const legCol=(m,n,k)=>k==2||k==3?C.knee:k>=5?C.foot:pick(C.leg,m,30);
+  for(const L of LEG)parts.push(kitChain([{p:L.a,r:.00075,bone:L.b},{p:L.k,r:.00052,bone:L.b+1},{p:L.an,r:.0003,bone:L.b+1},{p:L.f,r:.00012,bone:L.b+1}],lv,legCol,{from:0,n:5},jit,100+L.b));
+  return{parts,rest:R,sphere:new T.Sphere(V(0,.008,0),.05),mat:wm(0xffffff,{vertexColors:true,roughness:.5})};};
+ MODELS.scorpion={id:'scorpion',name:'Scorpion',world:'canyon',kind:'scorpion',
+  state:'approved',level:'low',replaces:null,
+  len:.025,
+  prop:{tail:[1.34,'top-3'],sting:[.22,'top-3'],bodyW:[.33,'top-3 (top-2 .39, a broad female)'],cara:[.29,'top-3'],claw:[.45,'top-3 .47, top-2 .43'],
+   hand:[.18,'top-3 .18, top-2 .16 (of the claw)'],tailW:[.12,'top-3'],caraW:[.23,'top-3 (across its back edge)']},
+  // the body's front and back; its width; the carapace's back edge; the tail's end and the sting's tip, laid straight
+  // (the pose it is built in: every held pose bends the tail); the right claw's ends, along its axis
+  marks:{front:{bones:[1],dir:[1,0,0]},back:{bones:[0],dir:[-1,0,0]},sideR:{bones:[0,1],dir:[0,0,1]},sideL:{bones:[0,1],dir:[0,0,-1]},
+   caraBack:{bones:[1],dir:[-1,0,0]},backR:{bones:[0],dir:[-1,0,0],pose:'rest'},tailEnd:{bones:[6],dir:[-1,0,0],pose:'rest'},
+   sting:{bones:[7],dir:[-1,0,0],pose:'rest'},clawBase:{bones:[10],dir:[-.93,.1,.35]},clawTip:{bones:[10],dir:[.93,-.1,-.35]}},
+  spans:{clawL:['clawBase','clawTip','d'],handW:{cut:{bone:10,bones:[10],at:['clawBase','clawTip',.2],n:'y',w:'z'}},
+   tailI:{cut:{bone:2,bones:[2],at:['backR','tailEnd',.08],n:'y',w:'z',pose:'rest'}},caraB:{cut:{bone:1,bones:[1],at:['caraBack','front',.06],n:'x',w:'z'}}},
+  ratios:{len:['front','back','x'],tail:['backR','tailEnd','x'],sting:['tailEnd','sting','d'],bodyW:['sideR','sideL','z'],cara:['front','caraBack','x'],
+   claw:{of:'clawL'},hand:{of:'handW',per:'clawL'},tailW:{of:'tailI'},caraW:{of:'caraB'}},
+  // each rigid part's base inside the part it grows from, in every pose: for a tail segment, the 0.2 mm that the end
+  // of the segment before covers (behind it shows the joint's narrow neck)
+  seats:[{bones:[2],on:[0],base:.0002},{bones:[3],on:[2],base:.0002},{bones:[4],on:[3],base:.0002},{bones:[5],on:[4],base:.0002},{bones:[6],on:[5],base:.0002},
+   {bones:[7],on:[6],base:.0002},{bones:[8,12],on:[1],base:.0003},{bones:[9],on:[8],base:.0003},{bones:[13],on:[12],base:.0003},{bones:[10],on:[9],base:.0003},
+   {bones:[14],on:[13],base:.0003},{bones:[11],on:[10],base:.0003},{bones:[15],on:[14],base:.0003},{bones:[32],on:[1],base:.0003},{bones:[33],on:[1],base:.0001}],
+  blind:['scorpion','bark scorpion','arizona bark scorpion','centruroides'],
+  refs:{side:'top-3.jpg',head:['front-1.jpg','top-1.jpg']},
+  opts:{cz:0,ty:()=>0},
+  points:{aim:[1,.0085,.0011,0]}, // between the eyes, just under the carapace's top (bone 1's frame starts at YS)
+  head:[1,32,33],
+  make,anim,
+  stand:{t:0,sleep:0},
+  poses:[{name:'waiting',t:0,sleep:0,view:'q34'},{name:'waiting',t:0,sleep:0,view:'side'},{name:'waiting',t:0,sleep:0,view:'above'},
+   {name:'claws open',t:3,sleep:0,view:'q34'},{name:'walking',t:7.4,sleep:0,view:'q34'},{name:'walking',t:7.6,sleep:0,view:'above'},
+   {name:'hunting',t:5,sleep:1,view:'q34'}],
+  // at night it waits only 2 s in each 9 s, so the night photo is short and taken while it waits
+  shot:{subj:'scorpion',lens:'macro',fl:100,ap:11,day:{t:0,tod:12,iso:200},night:{t:.1,tod:21,iso:12800}}};
+}
+
 
 /* ---------- state for the moving mechanics ---------- */
 const R={mirror:0,front:0,rear:0},G={mirror:0,front:0,rear:0},spd={mirror:.45,front:.5,rear:.5};
